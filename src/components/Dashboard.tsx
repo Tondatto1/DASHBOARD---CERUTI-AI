@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LogOut,
   Plus,
@@ -27,7 +27,7 @@ import {
   Menu,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Salesperson, PlanInfo, ChatMessage } from "../types";
+import { Salesperson, ChatMessage } from "../types";
 import { Logo } from "./Logo";
 import Prism from "./Prism";
 import { Overview } from "./Overview";
@@ -35,6 +35,11 @@ import { SellerMonitoring } from "./SellerMonitoring";
 import { CalendarView } from "./CalendarView";
 import { CRMView } from "./CRMView";
 import { PlansView } from "./PlansView";
+import { getDashboardOverview, type DashboardOverview, type DashboardOverviewSelection, type DashboardSession } from "../auth/api";
+import { whatsappStatusLabel } from "../auth/session";
+import { overviewErrorState } from "../dashboard/overview";
+import { capacityDisplayState } from "../dashboard/capacity";
+import { createLatestOverviewLoader, overviewRequestView, overviewSelectionKey } from "../dashboard/overview-loader";
 
 const COUNTRIES = [
   { code: "+55", flag: "br", name: "Brasil" },
@@ -57,11 +62,6 @@ const COUNTRIES = [
   { code: "+61", flag: "au", name: "Austrália" },
   { code: "+64", flag: "nz", name: "Nova Zelândia" },
 ];
-
-const MOCK_PLAN: PlanInfo = {
-  name: "Plano Semestral",
-  maxAccesses: 30,
-};
 
 const MOCK_HISTORY_1: ChatMessage[] = [
   { id: '1', sender: 'user', text: 'Bom dia! Gostaria de uma cotação.', timestamp: '10:30' },
@@ -376,11 +376,20 @@ const INITIAL_SALESPEOPLE_WITH_EMAILS: Salesperson[] = INITIAL_SALESPEOPLE.map((
 }));
 
 interface DashboardProps {
+  accessToken: string;
+  session: DashboardSession;
   onLogout: () => void;
 }
 
-export function Dashboard({ onLogout }: DashboardProps) {
+export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
   const [salespeople, setSalespeople] = useState<Salesperson[]>(INITIAL_SALESPEOPLE_WITH_EMAILS);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [overviewSelection, setOverviewSelection] = useState<DashboardOverviewSelection>("7d");
+  const [overviewStatus, setOverviewStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [overviewError, setOverviewError] = useState<ReturnType<typeof overviewErrorState> | null>(null);
+  const [overviewReloadKey, setOverviewReloadKey] = useState(0);
+  const [overviewLoadedKey, setOverviewLoadedKey] = useState<string | null>(null);
+  const overviewLoaderRef = useRef(createLatestOverviewLoader());
   const [newEmail, setNewEmail] = useState("");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -444,8 +453,42 @@ export function Dashboard({ onLogout }: DashboardProps) {
     );
   });
 
-  const activeCount = salespeople.filter((s) => s.status === "Ativo").length;
-  const usagePercentage = (activeCount / MOCK_PLAN.maxAccesses) * 100;
+  useEffect(() => {
+    const requestKey = overviewSelectionKey(session.organization.id, overviewSelection);
+    setOverviewStatus("loading");
+    setOverviewError(null);
+    void overviewLoaderRef.current.run(() => getDashboardOverview(
+      accessToken,
+      session.organization.id,
+      overviewSelection,
+    )).then((result) => {
+      if (!result) return;
+      setOverview(result);
+      setOverviewLoadedKey(requestKey);
+      setOverviewStatus("ready");
+    }).catch((error: unknown) => {
+      setOverviewLoadedKey(requestKey);
+      setOverviewStatus("error");
+      setOverviewError(overviewErrorState(error));
+    });
+  }, [accessToken, overviewReloadKey, overviewSelection, session.organization.id]);
+
+  const currentOverviewKey = overviewSelectionKey(session.organization.id, overviewSelection);
+  const overviewView = overviewRequestView(
+    overviewStatus,
+    overviewLoadedKey,
+    currentOverviewKey,
+    overview,
+  );
+  const capacityState = capacityDisplayState(overviewView.status, overviewView.overview);
+  const activeCount = capacityState.kind === "ready" ? capacityState.activeCount : null;
+  const contractedSeats = capacityState.kind === "ready" ? capacityState.contractedSeats : null;
+  const availableSeats = capacityState.kind === "ready" ? capacityState.availableSeats : null;
+  const capacityBadge = capacityState.kind === "ready"
+    ? `${capacityState.activeCount}/${capacityState.contractedSeats}`
+    : capacityState.label === "Carregando capacidade..." ? "..." : "—";
+  const whatsappLabel = whatsappStatusLabel(session);
+  const roleLabel = session.organization.roles.join(" / ");
 
   const handleDelete = (id: string) => {
     setSalespeople(salespeople.filter((s) => s.id !== id));
@@ -537,7 +580,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
     e.preventDefault();
     if (!newName || !newWhatsapp) return;
 
-    if (activeCount >= MOCK_PLAN.maxAccesses) {
+    if (capacityState.kind !== "ready") return;
+    if (availableSeats === null || availableSeats <= 0) {
       alert("Limite de acessos do plano atingido.");
       return;
     }
@@ -668,7 +712,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 <div className="bg-slate-400 w-full h-full flex items-center justify-center text-white text-xs font-bold">A</div>
               </div>
               <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                Admin &bull; Ceruti
+                {roleLabel || "Dashboard"} &bull; {session.organization.name}
                 <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
               </div>
             </div>
@@ -694,8 +738,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 <div className="bg-slate-400 w-full h-full flex items-center justify-center text-white text-xs font-bold">A</div>
               </div>
               <div className="flex flex-col text-left min-w-0">
-                <span className="text-sm font-semibold text-slate-900 truncate">Admin</span>
-                <span className="text-xs text-slate-500 truncate">Ceruti</span>
+                <span className="text-sm font-semibold text-slate-900 truncate">{roleLabel || "Dashboard"}</span>
+                <span className="text-xs text-slate-500 truncate">{session.organization.name}</span>
               </div>
             </div>
             <button
@@ -789,10 +833,16 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
           {/* Header Action Buttons */}
           <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
+            {whatsappLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700" title="Status do WhatsApp">
+                <Smartphone className="h-3.5 w-3.5" />
+                {whatsappLabel}
+              </span>
+            )}
             {activeTab === 'equipe' && (
               <button
                 onClick={() => setIsModalOpen(true)}
-                disabled={activeCount >= MOCK_PLAN.maxAccesses}
+                disabled={capacityState.kind !== "ready" || availableSeats === null || availableSeats <= 0}
                 className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#00a83e] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md shadow-emerald-500/20 hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:transform-none disabled:cursor-not-allowed transition-all duration-200 active:scale-95 flex items-center space-x-1 sm:space-x-2"
               >
                 <Plus className="w-4 h-4" />
@@ -858,14 +908,14 @@ export function Dashboard({ onLogout }: DashboardProps) {
                       A
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">Admin</h4>
-                      <p className="text-xs text-slate-500 truncate">AgroTech Soluções</p>
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{roleLabel || "Dashboard"}</h4>
+                      <p className="text-xs text-slate-500 truncate">{session.organization.name}</p>
                     </div>
                   </div>
                   <div className="bg-white border border-emerald-200/70 rounded-xl p-2.5 flex items-center justify-between text-xs shadow-2xs">
                     <span className="font-semibold text-slate-600">Acessos ativos</span>
                     <span className="font-black text-[#00a83e] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                      {activeCount} / {MOCK_PLAN.maxAccesses}
+                      {capacityBadge}
                     </span>
                   </div>
                 </div>
@@ -878,7 +928,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
                   {[
                     { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
-                    { id: 'equipe', label: 'Gestão de Acessos', icon: Users, badge: `${activeCount}/${MOCK_PLAN.maxAccesses}` },
+                    { id: 'equipe', label: 'Gestão de Acessos', icon: Users, badge: capacityBadge },
                     { id: 'monitoramento', label: 'Monitoramento Individual', icon: Activity },
                     { id: 'crm', label: 'Gestão de CRM', icon: Briefcase, badge: 'Pipeline' },
                     { id: 'calendario', label: 'Integração de Calendário', icon: Calendar },
@@ -987,13 +1037,12 @@ export function Dashboard({ onLogout }: DashboardProps) {
         <div className="p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8 space-y-4 sm:space-y-6 md:space-y-8 flex-1 overflow-auto flex flex-col relative z-10">
           {activeTab === 'visao-geral' ? (
             <Overview
-              salespeople={salespeople}
-              maxAccesses={MOCK_PLAN.maxAccesses}
-              onActivateSalesperson={(id) => {
-                setSalespeople(
-                  salespeople.map((s) => (s.id === id ? { ...s, status: 'Ativo' } : s))
-                );
-              }}
+              overview={overviewView.overview}
+              overviewStatus={overviewView.status}
+              overviewError={overviewError}
+              period={overviewSelection}
+              onPeriodChange={setOverviewSelection}
+              onRetry={() => setOverviewReloadKey((value) => value + 1)}
             />
           ) : activeTab === 'equipe' ? (
             <>
@@ -1019,8 +1068,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
                     <div className="flex flex-wrap items-baseline gap-3">
                       <h3 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-                        {activeCount}
-                        <span className="text-lg sm:text-xl font-bold text-slate-400 ml-1">/ {MOCK_PLAN.maxAccesses}</span>
+                        {capacityState.kind === "ready" ? activeCount : capacityState.label}
+                        {capacityState.kind === "ready" && (
+                          <span className="text-lg sm:text-xl font-bold text-slate-400 ml-1">/ {contractedSeats}</span>
+                        )}
                       </h3>
                       <span className="text-sm font-semibold text-slate-600">
                         colaboradores ativos
@@ -1032,7 +1083,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
                   <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
                     <div className="bg-emerald-50/60 border border-emerald-200/70 rounded-xl px-4 py-2.5 text-center min-w-[90px] shadow-2xs">
                       <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700 block mb-0.5">Disponíveis</span>
-                      <span className="text-lg font-black text-[#00a83e]">{MOCK_PLAN.maxAccesses - activeCount}</span>
+                      <span className="text-lg font-black text-[#00a83e]">
+                        {capacityState.kind === "ready" ? availableSeats : "—"}
+                      </span>
                     </div>
                   </div>
                 </div>

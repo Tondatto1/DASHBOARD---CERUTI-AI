@@ -5,46 +5,59 @@ import {
   TrendingUp,
   AlertTriangle,
   ArrowUpRight,
-  UserCheck,
   Sparkles,
   Calendar,
   X,
   CalendarRange,
-  Search,
-  CheckCircle2,
-  Phone,
-  ChevronRight,
-  MessageSquare
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Salesperson } from '../types';
+import { motion } from 'motion/react';
+import {
+  type DashboardOverview,
+  type DashboardOverviewPeriod,
+  type DashboardOverviewSelection,
+} from '../auth/api';
+import { categoryPresentation, overviewErrorState } from '../dashboard/overview';
 
-interface OverviewProps {
-  salespeople: Salesperson[];
-  maxAccesses: number;
-  onActivateSalesperson?: (id: string) => void;
+function formatDateDaysAgo(daysAgo: number) {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  return date.toISOString().slice(0, 10);
 }
 
-export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: OverviewProps) {
+interface OverviewProps {
+  overview: DashboardOverview | null;
+  overviewStatus: 'loading' | 'ready' | 'error';
+  overviewError: ReturnType<typeof overviewErrorState> | null;
+  period: DashboardOverviewSelection;
+  onPeriodChange: (selection: DashboardOverviewSelection) => void;
+  onRetry: () => void;
+}
+
+export function Overview({
+  overview,
+  overviewStatus,
+  overviewError,
+  period,
+  onPeriodChange,
+  onRetry,
+}: OverviewProps) {
   // Filtro de tempo para o Card 2: Usaram no período
-  const [usagePeriod, setUsagePeriod] = useState<string>('7');
-  const [usageCustomDays, setUsageCustomDays] = useState<number>(7);
   const [isUsageDatePickerOpen, setIsUsageDatePickerOpen] = useState<boolean>(false);
   const usageDatePickerRef = useRef<HTMLDivElement>(null);
-  const [usageStartDate, setUsageStartDate] = useState<string>('2026-08-28');
-  const [usageEndDate, setUsageEndDate] = useState<string>('2026-09-03');
-  
-  // Modal de listagem completa de vendedores ativos no período (para grandes empresas com centenas de vendedores)
-  const [isAllActiveModalOpen, setIsAllActiveModalOpen] = useState<boolean>(false);
-  const [modalSearchQuery, setModalSearchQuery] = useState<string>('');
+  const [usageStartDate, setUsageStartDate] = useState<string>(() => formatDateDaysAgo(6));
+  const [usageEndDate, setUsageEndDate] = useState<string>(() => formatDateDaysAgo(0));
 
   // Filtro de tempo para o Card 3: Planos de argumentos gerados
-  const [plansPeriod, setPlansPeriod] = useState<string>('7');
-  const [customDays, setCustomDays] = useState<number>(7);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
   const datePickerRef = useRef<HTMLDivElement>(null);
-  const [startDate, setStartDate] = useState<string>('2026-08-28');
-  const [endDate, setEndDate] = useState<string>('2026-09-03');
+  const [startDate, setStartDate] = useState<string>(() => formatDateDaysAgo(6));
+  const [endDate, setEndDate] = useState<string>(() => formatDateDaysAgo(0));
+
+  const selectPeriod = (nextPeriod: DashboardOverviewPeriod) => {
+    onPeriodChange(nextPeriod);
+    setIsUsageDatePickerOpen(false);
+    setIsDatePickerOpen(false);
+  };
 
   // Fechar popover ao clicar fora
   useEffect(() => {
@@ -66,111 +79,74 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
   const applyUsageDateRange = () => {
     const start = new Date(usageStartDate);
     const end = new Date(usageEndDate);
-    if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-      const diffMs = end.getTime() - start.getTime();
-      const calculatedDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
-      setUsageCustomDays(calculatedDays);
-      setUsagePeriod('custom');
+    if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && end >= start) {
+      onPeriodChange({ from: usageStartDate, to: usageEndDate });
       setIsUsageDatePickerOpen(false);
     }
-  };
-
-  const applyUsageCustomPreset = (days: number) => {
-    setUsageCustomDays(days);
-    setUsagePeriod('custom');
-    setIsUsageDatePickerOpen(false);
   };
 
   // Aplicar intervalo de datas selecionado para Planos
   const applyDateRange = () => {
     const start = new Date(startDate);
     const end = new Date(endDate);
-    if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-      const diffMs = end.getTime() - start.getTime();
-      const calculatedDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
-      setCustomDays(calculatedDays);
-      setPlansPeriod('custom');
+    if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && end >= start) {
+      onPeriodChange({ from: startDate, to: endDate });
       setIsDatePickerOpen(false);
     }
   };
 
-  const applyCustomPreset = (days: number) => {
-    setCustomDays(days);
-    setPlansPeriod('custom');
-    setIsDatePickerOpen(false);
+  const periodDays = typeof period === 'string'
+    ? Number(period.replace('d', ''))
+    : Math.max(1, Math.round((new Date(period.to).getTime() - new Date(period.from).getTime()) / (1000 * 60 * 60 * 24)));
+  const totalSalespeople = overview?.capacity.activeCollaborators ?? 0;
+  const currentUsageData = {
+    count: overview?.usage.activeCollaborators ?? 0,
+    label: typeof period === 'string' ? `${period.replace('d', '')} dias` : `${periodDays} dias`,
+    pct: totalSalespeople > 0 ? Math.round(((overview?.usage.activeCollaborators ?? 0) / totalSalespeople) * 100) : 0,
+  };
+  const previousPeriodCount = overview?.plans.previousPeriodCount ?? 0;
+  const generatedCount = overview?.plans.generatedCount ?? 0;
+  const growth = previousPeriodCount > 0
+    ? `${generatedCount >= previousPeriodCount ? '+' : ''}${Math.round(((generatedCount - previousPeriodCount) / previousPeriodCount) * 100)}%`
+    : 'Sem comparação';
+  const currentPlansData = {
+    count: generatedCount,
+    growth,
+    rate: `${Math.round(generatedCount / periodDays)} gerados/dia`,
+    label: typeof period === 'string' ? `${period.replace('d', '')} dias` : `${periodDays} dias`,
   };
 
-  const totalSalespeople = salespeople.length;
-  const activeSalespeople = salespeople.filter((s) => s.status === 'Ativo');
-  const activeCount = activeSalespeople.length;
+  const capacity = overview?.capacity;
+  const capacityRate = capacity && capacity.contractedSeats > 0
+    ? Math.min(100, Math.round((capacity.occupiedSeats / capacity.contractedSeats) * 100))
+    : 0;
+  const remainingSlots = capacity?.availableSeats ?? 0;
 
-  // Dados dinâmicos por período selecionado para USARAM NO PERÍODO
-  const getUsageData = () => {
-    let days = 7;
-    let label = '7 dias';
+  if (overviewStatus === 'loading' || !overview) {
+    return (
+      <div className="w-full min-h-[290px] rounded-3xl border border-slate-200 bg-white p-8 flex items-center justify-center text-slate-500">
+        <span className="font-semibold">Carregando visão geral...</span>
+      </div>
+    );
+  }
 
-    if (usagePeriod === '7') {
-      days = 7;
-      label = '7 dias';
-    } else if (usagePeriod === '15') {
-      days = 15;
-      label = '15 dias';
-    } else if (usagePeriod === '30') {
-      days = 30;
-      label = '30 dias';
-    } else {
-      days = usageCustomDays;
-      label = `${usageCustomDays} dias`;
-    }
-
-    const activeInPeriod = salespeople.filter((s) => {
-      if (s.status !== 'Ativo' && s.messageCount === 0) return false;
-      if (days <= 7) {
-        return s.messageCount > 0 && s.lastConversation !== 'Sem registros';
-      }
-      return s.messageCount > 0;
-    });
-
-    const count = activeInPeriod.length;
-    const pct = totalSalespeople > 0 ? Math.round((count / totalSalespeople) * 100) : 0;
-
-    return {
-      count,
-      label,
-      pct,
-      users: activeInPeriod,
-    };
-  };
-
-  const currentUsageData = getUsageData();
-
-  // Dados dinâmicos por período selecionado para PLANOS GERADOS
-  const getPlansData = () => {
-    if (plansPeriod === '7') return { count: 38, growth: '+14%', rate: '~5 gerados/dia', label: '7 dias' };
-    if (plansPeriod === '15') return { count: 76, growth: '+18%', rate: '~5 gerados/dia', label: '15 dias' };
-    if (plansPeriod === '30') return { count: 148, growth: '+22%', rate: '~5 gerados/dia', label: '30 dias' };
-    
-    // Período personalizado
-    const count = Math.max(1, Math.round(customDays * 4.93));
-    const growth = `+${Math.min(45, Math.max(6, Math.round(customDays * 0.7)))}%`;
-    return {
-      count,
-      growth,
-      rate: '~5 gerados/dia',
-      label: `${customDays} dias`
-    };
-  };
-
-  const currentPlansData = getPlansData();
-
-  // Precisam de atenção: inativos ou sem mensagens
-  const needAttention = salespeople.filter(
-    (s) => s.status === 'Inativo' || s.messageCount === 0
-  );
-
-  // Taxas e cálculos
-  const capacityRate = Math.round((activeCount / maxAccesses) * 100);
-  const remainingSlots = Math.max(0, maxAccesses - activeCount);
+  if (overviewStatus === 'error') {
+    const message = overviewError?.kind === 'organization-selection'
+      ? 'Selecione uma organização para visualizar a visão geral.'
+      : overviewError?.kind === 'forbidden'
+        ? 'Você não tem acesso à visão geral desta organização.'
+        : overviewError?.kind === 'not-found'
+          ? 'Visão geral não encontrada.'
+          : 'Não foi possível carregar a visão geral.';
+    return (
+      <div className="w-full min-h-[290px] rounded-3xl border border-rose-200 bg-white p-8 flex flex-col items-center justify-center text-center">
+        <p className="font-semibold text-slate-700">{message}</p>
+        <button type="button" onClick={onRetry} className="mt-4 rounded-xl bg-[#00a83e] px-4 py-2 text-sm font-bold text-white">
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
 
   // Animações
   const containerVariants = {
@@ -225,10 +201,10 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
             <div className="mt-6 mb-2">
               <div className="flex items-baseline">
                 <span className="text-5xl sm:text-7xl font-black text-slate-900 tracking-tight leading-none">
-                  {activeCount}
+                  {capacity.activeCollaborators}
                 </span>
                 <span className="text-lg sm:text-xl text-slate-500 font-bold ml-3.5">
-                  de <span className="text-slate-800 font-black">{maxAccesses}</span> vagas contratadas
+                  de <span className="text-slate-800 font-black">{capacity.contractedSeats}</span> vagas contratadas
                 </span>
               </div>
             </div>
@@ -247,6 +223,9 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
               <span className="text-sm text-slate-500 font-bold bg-slate-100 px-2.5 py-0.5 rounded-lg">
                 {remainingSlots} vaga{remainingSlots === 1 ? '' : 's'} livre{remainingSlots === 1 ? '' : 's'}
               </span>
+            </div>
+            <div className="mb-3 text-xs font-semibold text-slate-500">
+              {capacity.occupiedSeats} ocupadas de {capacity.contractedSeats} contratadas
             </div>
             <div className="w-full bg-slate-100 rounded-full h-3.5 overflow-hidden p-0.5">
               <motion.div
@@ -280,21 +259,18 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
             {/* Seletor / Filtro pré-configurado por tempo (7 dias / 15 dias / 30 dias) + Ícone de Calendário */}
             <div className="relative mt-5" ref={datePickerRef}>
               <div className="flex items-center bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/60 text-xs sm:text-sm">
-                {(['7', '15', '30'] as const).map((period) => (
+                {(['7d', '15d', '30d'] as const).map((periodOption) => (
                   <button
-                    key={period}
+                    key={periodOption}
                     type="button"
-                    onClick={() => {
-                      setPlansPeriod(period);
-                      setIsDatePickerOpen(false);
-                    }}
+                    onClick={() => selectPeriod(periodOption)}
                     className={`flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all text-center ${
-                      plansPeriod === period
+                      period === periodOption
                         ? 'bg-white text-purple-700 shadow-xs scale-100 font-extrabold border border-purple-100/60'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {period} dias
+                    {periodOption.replace('d', '')} dias
                   </button>
                 ))}
 
@@ -304,14 +280,14 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
                   onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
                   title="Escolher janela de tempo personalizada no calendário"
                   className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 shrink-0 ${
-                    plansPeriod === 'custom' || isDatePickerOpen
+                    typeof period !== 'string' || isDatePickerOpen
                       ? 'bg-purple-600 text-white shadow-xs font-extrabold'
                       : 'text-slate-600 hover:text-purple-700 hover:bg-white/80'
                   }`}
                 >
                   <Calendar className="w-4 h-4" />
-                  {plansPeriod === 'custom' && (
-                    <span className="text-xs hidden sm:inline">{customDays}d</span>
+                  {typeof period !== 'string' && (
+                    <span className="text-xs hidden sm:inline">{periodDays}d</span>
                   )}
                 </button>
               </div>
@@ -331,29 +307,6 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  {/* Atalhos rápidos */}
-                  <div className="mb-3">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                      Janelas pré-definidas
-                    </span>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[45, 60, 90].map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => applyCustomPreset(d)}
-                          className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition-all ${
-                            plansPeriod === 'custom' && customDays === d
-                              ? 'bg-purple-50 border-purple-300 text-purple-700'
-                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          {d} dias
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   {/* Selecionar intervalo de datas */}
@@ -397,7 +350,7 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
             <div className="mt-6 mb-2 flex items-baseline justify-between">
               <div className="flex items-baseline">
                 <motion.span
-                  key={plansPeriod}
+                  key={typeof period === 'string' ? period : `${period.from}-${period.to}`}
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2 }}
@@ -417,6 +370,25 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
           <div className="mt-8 pt-5 border-t border-slate-100 flex items-center justify-between text-sm text-slate-500">
             <span className="font-semibold text-slate-600">Ritmo de geração</span>
             <span className="font-bold text-purple-700 bg-purple-50 px-3 py-1 rounded-lg border border-purple-100/80 text-xs sm:text-sm">{currentPlansData.rate}</span>
+          </div>
+          <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
+            {categoryPresentation(overview.plans.primaryCategory).kind === 'value' ? (
+              <>
+                <span className="font-semibold text-slate-600">Categoria principal: </span>
+                <span className="font-bold text-purple-700">{overview.plans.primaryCategory}</span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {overview.plans.byCategory
+                    .filter(({ category }) => category.trim() && category.toLowerCase() !== 'null')
+                    .map(({ category, generatedCount }) => (
+                    <span key={category} className="rounded-lg bg-slate-100 px-2 py-1 font-semibold text-slate-600">
+                      {category}: {generatedCount}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <span className="font-semibold text-slate-500">Nenhuma categoria registrada</span>
+            )}
           </div>
         </motion.div>
 
@@ -441,21 +413,18 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
             {/* Seletor / Filtro pré-configurado por tempo (7 dias / 15 dias / 30 dias) + Ícone de Calendário */}
             <div className="relative mt-5" ref={usageDatePickerRef}>
               <div className="flex items-center bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/60 text-xs sm:text-sm">
-                {(['7', '15', '30'] as const).map((period) => (
+                {(['7d', '15d', '30d'] as const).map((periodOption) => (
                   <button
-                    key={period}
+                    key={periodOption}
                     type="button"
-                    onClick={() => {
-                      setUsagePeriod(period);
-                      setIsUsageDatePickerOpen(false);
-                    }}
+                    onClick={() => selectPeriod(periodOption)}
                     className={`flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all text-center ${
-                      usagePeriod === period
+                      period === periodOption
                         ? 'bg-white text-blue-700 shadow-xs scale-100 font-extrabold border border-blue-100/60'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {period} dias
+                    {periodOption.replace('d', '')} dias
                   </button>
                 ))}
 
@@ -465,14 +434,14 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
                   onClick={() => setIsUsageDatePickerOpen(!isUsageDatePickerOpen)}
                   title="Escolher janela de tempo personalizada no calendário"
                   className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 shrink-0 ${
-                    usagePeriod === 'custom' || isUsageDatePickerOpen
+                    typeof period !== 'string' || isUsageDatePickerOpen
                       ? 'bg-blue-600 text-white shadow-xs font-extrabold'
                       : 'text-slate-600 hover:text-blue-700 hover:bg-white/80'
                   }`}
                 >
                   <Calendar className="w-4 h-4" />
-                  {usagePeriod === 'custom' && (
-                    <span className="text-xs hidden sm:inline">{usageCustomDays}d</span>
+                  {typeof period !== 'string' && (
+                    <span className="text-xs hidden sm:inline">{periodDays}d</span>
                   )}
                 </button>
               </div>
@@ -492,29 +461,6 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  {/* Atalhos rápidos */}
-                  <div className="mb-3">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                      Janelas pré-definidas
-                    </span>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[45, 60, 90].map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => applyUsageCustomPreset(d)}
-                          className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition-all ${
-                            usagePeriod === 'custom' && usageCustomDays === d
-                              ? 'bg-blue-50 border-blue-300 text-blue-700'
-                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          {d} dias
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   {/* Selecionar intervalo de datas */}
@@ -559,7 +505,7 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
             <div className="mt-5 mb-4 flex items-baseline justify-between">
               <div className="flex items-baseline">
                 <motion.span
-                  key={usagePeriod}
+                  key={typeof period === 'string' ? period : `${period.from}-${period.to}`}
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2 }}
@@ -570,63 +516,22 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
                 <span className="text-base sm:text-lg text-slate-500 font-bold ml-3">colaboradores ativos</span>
               </div>
               
-              <button
-                type="button"
-                onClick={() => {
-                  setModalSearchQuery('');
-                  setIsAllActiveModalOpen(true);
-                }}
-                className="inline-flex items-center text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100/80 px-2.5 py-1.5 rounded-xl border border-blue-200/80 transition-all shadow-2xs group/btn"
-                title="Ver lista completa de colaboradores ativos"
-              >
-                <span>Ver lista ({currentUsageData.count})</span>
-                <ChevronRight className="w-3.5 h-3.5 ml-0.5 group-hover/btn:translate-x-0.5 transition-transform" />
-              </button>
+              <span className="inline-flex items-center text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1.5 rounded-xl border border-blue-200/80">
+                Total agregado pela API
+              </span>
             </div>
 
-            {/* LISTAGEM ESTRUTURADA DE QUEM SÃO OS COLABORADORES ATIVOS (ESCALÁVEL P/ PEQUENO, MÉDIO E GRANDE) */}
+            {/* A API C1 retorna somente o agregado, sem dados pessoais ou mensagens. */}
             <div className="space-y-2 mt-2">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-                <span>Colaboradores com atividade</span>
-                <span className="font-semibold text-slate-400">{currentUsageData.users.length} de {totalSalespeople}</span>
+                <span>Atividade da organização</span>
+                <span className="font-semibold text-slate-400">{currentUsageData.count} ativos</span>
               </div>
-
-              {currentUsageData.users.length > 0 ? (
-                <div className="max-h-[140px] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                  {currentUsageData.users.map((person) => (
-                    <div
-                      key={person.id}
-                      className="p-3 rounded-2xl border border-blue-100 bg-blue-50/40 hover:bg-blue-50/80 transition-all duration-200 flex items-center justify-between gap-2.5 shadow-2xs"
-                    >
-                      <div className="flex items-center space-x-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
-                          {person.name.charAt(0)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center space-x-1.5">
-                            <span className="text-sm font-bold text-slate-900 truncate">{person.name}</span>
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 inline-block animate-pulse" title="Ativo no período" />
-                          </div>
-                          <span className="text-xs text-slate-500 font-mono block truncate">
-                            {person.whatsapp}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold bg-white text-blue-700 border border-blue-200/60 shadow-2xs">
-                          <MessageSquare className="w-3 h-3 mr-1 text-blue-500" />
-                          {person.messageCount} interações
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-5 px-3 bg-slate-50 border border-slate-200/60 rounded-2xl text-xs text-slate-500 font-medium">
-                  Nenhum colaborador registrou atividade neste período.
-                </div>
-              )}
+              <div className="text-center py-5 px-3 bg-slate-50 border border-slate-200/60 rounded-2xl text-xs text-slate-500 font-medium">
+                {currentUsageData.count > 0
+                  ? 'A API retorna somente o total agregado de atividade nesta visão.'
+                  : 'Nenhum colaborador registrou atividade neste período.'}
+              </div>
             </div>
           </div>
 
@@ -638,266 +543,58 @@ export function Overview({ salespeople, maxAccesses, onActivateSalesperson }: Ov
               <span className="text-slate-700 font-bold">da equipe ativa</span>
             </div>
 
-            {/* Ação rápida / Avatar stack */}
-            <button
-              type="button"
-              onClick={() => {
-                setModalSearchQuery('');
-                setIsAllActiveModalOpen(true);
-              }}
-              className="text-xs font-bold text-slate-600 hover:text-blue-700 flex items-center space-x-1.5 transition-colors p-1"
-            >
-              <div className="flex -space-x-2 overflow-hidden">
-                {currentUsageData.users.slice(0, 4).map((u) => (
-                  <div
-                    key={u.id}
-                    title={u.name}
-                    className="inline-block h-7 w-7 rounded-full ring-2 ring-white bg-blue-100 text-blue-800 font-black text-xs flex items-center justify-center shadow-2xs"
-                  >
-                    {u.name.charAt(0)}
-                  </div>
-                ))}
-              </div>
-              {currentUsageData.users.length > 4 && (
-                <span className="text-slate-500 text-xs font-bold ml-1">+{currentUsageData.users.length - 4}</span>
-              )}
-            </button>
+            <span className="text-xs font-bold text-slate-500">Sem dados pessoais nesta visão</span>
           </div>
         </motion.div>
 
-        {/* ================= CARD 4: PRECISAM DE ATENÇÃO (COM LISTA DE COLABORADORES E ALERTA) ================= */}
+        {/* ================= CARD 4: PRECISAM DE ATENÇÃO ================= */}
         <motion.div
           variants={itemVariants}
           className="bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:scale-[1.01] hover:shadow-xl relative hover:z-10 transition-all duration-300 p-5 sm:p-8 flex flex-col justify-between cursor-default min-h-[290px]"
         >
           <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 border-b border-slate-100 pb-4">
+            <div className="flex items-center justify-between gap-3 mb-5 border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-3">
                 <div className="w-12 h-12 rounded-2xl bg-red-50 border border-red-200/80 text-red-600 flex items-center justify-center shrink-0 shadow-2xs">
                   <AlertTriangle className="w-6 h-6 text-red-600" />
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-lg sm:text-xl">Precisam de atenção</h3>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Colaboradores inativos ou sem interações registradas
-                  </p>
+                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Alertas agregados retornados pela API</p>
                 </div>
               </div>
-
-              {/* Destaque claro do número de pessoas que precisam de atenção */}
               <div className="flex items-center self-start sm:self-center bg-red-50 border border-red-200/90 rounded-2xl px-3.5 py-2 shadow-2xs">
-                <span className="text-2xl font-black text-red-700 leading-none">
-                  {needAttention.length}
-                </span>
+                <span className="text-2xl font-black text-red-700 leading-none">{overview.attentionRequired.length}</span>
                 <span className="text-xs sm:text-sm font-bold text-red-800 ml-2">
-                  {needAttention.length === 1 ? 'pessoa com alerta' : 'pessoas com alertas'}
+                  {overview.attentionRequired.length === 1 ? 'alerta' : 'alertas'}
                 </span>
               </div>
             </div>
 
-            <div className="space-y-3 mt-4">
-              {needAttention.length > 0 ? (
-                needAttention.map((person) => (
-                  <div
-                    key={person.id}
-                    className="p-4 rounded-2xl border border-red-200/80 bg-red-50/50 hover:bg-red-50/80 transition-all duration-200 flex items-center justify-between gap-3 shadow-2xs"
-                  >
-                    <div className="flex items-center space-x-3.5 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-red-100 border border-red-200 text-red-800 font-black text-sm flex items-center justify-center shrink-0 shadow-2xs">
-                        {person.name.charAt(0)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-base font-bold text-slate-900 truncate">{person.name}</span>
-                          <span className="text-xs text-slate-500 font-mono hidden sm:inline">{person.whatsapp}</span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-red-600 mt-0.5 font-bold flex items-center truncate">
-                          <span className="w-2 h-2 rounded-full bg-red-500 mr-2 inline-block shrink-0 animate-pulse"></span>
-                          Nenhuma interação registrada nos últimos 7 dias
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))
+            <div className="text-center py-8 px-4 bg-slate-50 border border-slate-200/60 rounded-2xl">
+              {overview.attentionRequired.length > 0 ? (
+                <>
+                  <p className="text-base font-bold text-slate-800">Há alertas que precisam de atenção.</p>
+                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">A API retornou apenas o total agregado nesta visão.</p>
+                </>
               ) : (
-                <div className="text-center py-8 px-4 bg-emerald-50/30 border border-emerald-100/60 rounded-2xl">
-                  <UserCheck className="w-10 h-10 text-[#00a83e] mx-auto mb-2" />
-                  <p className="text-base font-bold text-slate-800">Tudo em conformidade!</p>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Nenhum colaborador necessita de intervenção no momento.
-                  </p>
-                </div>
+                <>
+                  <p className="text-base font-bold text-slate-800">Sem dados de alertas</p>
+                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Não há alertas retornados para este período.</p>
+                </>
               )}
             </div>
           </div>
 
           <div className="mt-8 pt-5 border-t border-slate-100 flex items-center justify-between text-sm text-slate-500">
             <span className="font-semibold text-slate-600">Status operacional</span>
-            <span className={`font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg ${needAttention.length > 0 ? 'bg-amber-50 text-amber-700 border border-amber-200/80' : 'bg-emerald-50 text-[#00a83e] border border-emerald-200/80'}`}>
-              {needAttention.length > 0 ? `${needAttention.length} pendência ativa` : '100% ativo'}
+            <span className="font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-slate-50 text-slate-600 border border-slate-200/80">
+              {overview.attentionRequired.length > 0 ? `${overview.attentionRequired.length} alerta(s)` : 'Sem dados de alertas'}
             </span>
           </div>
         </motion.div>
       </div>
 
-      {/* ================= MODAL ESCALÁVEL: LISTA COMPLETA DE COLABORADORES ATIVOS (P/ 10, 50, 100+ COLABORADORES) ================= */}
-      <AnimatePresence>
-        {isAllActiveModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsAllActiveModalOpen(false)}
-              className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-            />
-
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden z-10"
-            >
-              {/* Cabeçalho do Modal */}
-              <div className="p-6 border-b border-slate-100 flex items-start justify-between gap-4 bg-slate-50/50">
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200/70 shadow-2xs">
-                    <Clock className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h3 className="text-xl font-bold text-slate-900 tracking-tight">
-                        Colaboradores Ativos no Período
-                      </h3>
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800">
-                        {currentUsageData.users.length} ativos
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                      Atividade registrada nos últimos <span className="font-bold text-blue-700">{currentUsageData.label}</span> ({currentUsageData.pct}% da equipe total)
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsAllActiveModalOpen(false)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Barra de Pesquisa Rápida em Tempo Real */}
-              <div className="p-4 border-b border-slate-100 bg-white">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={modalSearchQuery}
-                    onChange={(e) => setModalSearchQuery(e.target.value)}
-                    placeholder="Buscar colaborador por nome ou WhatsApp..."
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm text-slate-800 font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                  />
-                  {modalSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setModalSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Lista Scrollável Otimizada para Centenas de Colaboradores */}
-              <div className="p-6 overflow-y-auto flex-1 space-y-2.5 divide-y divide-slate-100/60 custom-scrollbar">
-                {currentUsageData.users
-                  .filter((u) => {
-                    const q = modalSearchQuery.toLowerCase().trim();
-                    if (!q) return true;
-                    return (
-                      u.name.toLowerCase().includes(q) ||
-                      u.whatsapp.toLowerCase().includes(q)
-                    );
-                  })
-                  .map((person) => (
-                    <div
-                      key={person.id}
-                      className="pt-2.5 first:pt-0 flex items-center justify-between gap-4 p-3 rounded-2xl hover:bg-slate-50/80 transition-colors"
-                    >
-                      <div className="flex items-center space-x-3.5 min-w-0">
-                        <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                          {person.name.charAt(0)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center space-x-2">
-                            <span className="text-base font-bold text-slate-900 truncate">
-                              {person.name}
-                            </span>
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1 animate-pulse" />
-                              Ativo
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-3 mt-0.5 text-xs text-slate-500">
-                            <span className="font-mono flex items-center">
-                              <Phone className="w-3 h-3 mr-1 text-slate-400" />
-                              {person.whatsapp}
-                            </span>
-                            {person.lastConversation && person.lastConversation !== 'Sem registros' && (
-                              <span className="hidden sm:inline text-slate-400">
-                                • Última: {person.lastConversation}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <div className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/70 shadow-2xs">
-                          <MessageSquare className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
-                          <span>{person.messageCount} interações</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-
-                {currentUsageData.users.filter((u) => {
-                  const q = modalSearchQuery.toLowerCase().trim();
-                  if (!q) return true;
-                  return (
-                    u.name.toLowerCase().includes(q) ||
-                    u.whatsapp.toLowerCase().includes(q)
-                  );
-                }).length === 0 && (
-                  <div className="text-center py-12 px-4">
-                    <Search className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                    <p className="text-base font-bold text-slate-700">Nenhum colaborador encontrado</p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Nenhum resultado corresponde à busca "{modalSearchQuery}".
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Rodapé do Modal */}
-              <div className="p-4 px-6 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Exibindo {currentUsageData.users.length} de {totalSalespeople} colaboradores da equipe</span>
-                <button
-                  type="button"
-                  onClick={() => setIsAllActiveModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition-colors"
-                >
-                  Fechar
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </motion.div>
   );
 }
