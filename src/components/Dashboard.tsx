@@ -27,7 +27,7 @@ import {
   Menu,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Salesperson, ChatMessage } from "../types";
+import { Salesperson } from "../types";
 import { Logo } from "./Logo";
 import Prism from "./Prism";
 import { Overview } from "./Overview";
@@ -35,6 +35,7 @@ import { SellerMonitoring } from "./SellerMonitoring";
 import { CalendarView } from "./CalendarView";
 import { CRMView } from "./CRMView";
 import { PlansView } from "./PlansView";
+import { TeamAccessPanel } from "./TeamAccessPanel";
 import { getDashboardOverview, type DashboardOverview, type DashboardOverviewSelection, type DashboardSession } from "../auth/api";
 import { whatsappStatusLabel } from "../auth/session";
 import { overviewErrorState } from "../dashboard/overview";
@@ -63,318 +64,6 @@ const COUNTRIES = [
   { code: "+64", flag: "nz", name: "Nova Zelândia" },
 ];
 
-const MOCK_HISTORY_1: ChatMessage[] = [
-  { id: '1', sender: 'user', text: 'Bom dia! Gostaria de uma cotação.', timestamp: '10:30' },
-  { id: '2', sender: 'agent', text: 'Olá! Bom dia. Claro, sobre qual produto?', timestamp: '10:31' },
-  { id: '3', sender: 'user', text: 'Do plano anual.', timestamp: '10:35' },
-  { id: '4', sender: 'agent', text: 'O plano anual fica por R$ 999 à vista.', timestamp: '10:36' },
-];
-
-const MOCK_HISTORY_2: ChatMessage[] = [
-  { id: '1', sender: 'user', text: 'Ok, vou verificar e retorno.', timestamp: '18:40' },
-  { id: '2', sender: 'agent', text: 'Fico à disposição!', timestamp: '18:45' }
-];
-
-const INITIAL_SALESPEOPLE: Salesperson[] = [
-  {
-    id: "1",
-    name: "João Silva",
-    whatsapp: "+55 11 98765-4321",
-    status: "Ativo",
-    messageCount: 145,
-    lastConversation: "Hoje, 10:36",
-    plansGeneratedMonth: 82,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "2",
-    name: "Maria Oliveira",
-    whatsapp: "+55 11 91234-5678",
-    status: "Ativo",
-    messageCount: 118,
-    lastConversation: "Hoje, 11:20",
-    plansGeneratedMonth: 66,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: {
-      status: "connected",
-      provider: "google",
-      email: "maria.oliveira@ceruti.com.br",
-      connectedAt: "Ontem, 14:20",
-      lastSync: "Há 15 min",
-    },
-  },
-  {
-    id: "3",
-    name: "Carlos Sousa",
-    whatsapp: "+55 21 99999-8888",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "4",
-    name: "Beatriz Santos",
-    whatsapp: "+55 11 97654-3210",
-    status: "Ativo",
-    messageCount: 94,
-    lastConversation: "Hoje, 09:45",
-    plansGeneratedMonth: 54,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "beatriz.santos@ceruti.com.br" },
-  },
-  {
-    id: "5",
-    name: "Lucas Ferreira",
-    whatsapp: "+55 31 98877-6655",
-    status: "Ativo",
-    messageCount: 132,
-    lastConversation: "Hoje, 12:15",
-    plansGeneratedMonth: 71,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "6",
-    name: "Juliana Costa",
-    whatsapp: "+55 41 99123-4567",
-    status: "Ativo",
-    messageCount: 87,
-    lastConversation: "Ontem, 16:30",
-    plansGeneratedMonth: 48,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "7",
-    name: "Rodrigo Almeida",
-    whatsapp: "+55 51 98456-7890",
-    status: "Ativo",
-    messageCount: 105,
-    lastConversation: "Hoje, 08:50",
-    plansGeneratedMonth: 62,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "rodrigo.almeida@ceruti.com.br" },
-  },
-  {
-    id: "8",
-    name: "Fernanda Lima",
-    whatsapp: "+55 61 99876-5432",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "9",
-    name: "Gabriel Martins",
-    whatsapp: "+55 19 98111-2233",
-    status: "Ativo",
-    messageCount: 76,
-    lastConversation: "Ontem, 17:40",
-    plansGeneratedMonth: 39,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "10",
-    name: "Larissa Rocha",
-    whatsapp: "+55 81 99222-3344",
-    status: "Ativo",
-    messageCount: 120,
-    lastConversation: "Hoje, 11:55",
-    plansGeneratedMonth: 68,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "11",
-    name: "Matheus Ribeiro",
-    whatsapp: "+55 71 98333-4455",
-    status: "Ativo",
-    messageCount: 64,
-    lastConversation: "Ontem, 14:10",
-    plansGeneratedMonth: 32,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "12",
-    name: "Camila Carvalho",
-    whatsapp: "+55 48 99444-5566",
-    status: "Ativo",
-    messageCount: 98,
-    lastConversation: "Hoje, 10:12",
-    plansGeneratedMonth: 58,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "camila.carvalho@ceruti.com.br" },
-  },
-  {
-    id: "13",
-    name: "Bruno Henrique",
-    whatsapp: "+55 85 98555-6677",
-    status: "Ativo",
-    messageCount: 112,
-    lastConversation: "Hoje, 09:30",
-    plansGeneratedMonth: 64,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "14",
-    name: "Amanda Duarte",
-    whatsapp: "+55 27 99666-7788",
-    status: "Ativo",
-    messageCount: 83,
-    lastConversation: "Ontem, 19:20",
-    plansGeneratedMonth: 45,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "15",
-    name: "Thiago Mendes",
-    whatsapp: "+55 62 98777-8899",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "16",
-    name: "Letícia Ramos",
-    whatsapp: "+55 11 97888-9900",
-    status: "Ativo",
-    messageCount: 150,
-    lastConversation: "Hoje, 12:05",
-    plansGeneratedMonth: 88,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "leticia.ramos@ceruti.com.br" },
-  },
-  {
-    id: "17",
-    name: "Rafael Barbosa",
-    whatsapp: "+55 21 98999-0011",
-    status: "Ativo",
-    messageCount: 91,
-    lastConversation: "Ontem, 18:15",
-    plansGeneratedMonth: 52,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "18",
-    name: "Patrícia Gomes",
-    whatsapp: "+55 31 99000-1122",
-    status: "Ativo",
-    messageCount: 78,
-    lastConversation: "Ontem, 15:40",
-    plansGeneratedMonth: 41,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "19",
-    name: "Diego Farias",
-    whatsapp: "+55 41 98112-2334",
-    status: "Ativo",
-    messageCount: 109,
-    lastConversation: "Hoje, 11:10",
-    plansGeneratedMonth: 60,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "20",
-    name: "Vanessa Pires",
-    whatsapp: "+55 51 99223-3445",
-    status: "Ativo",
-    messageCount: 68,
-    lastConversation: "Ontem, 13:50",
-    plansGeneratedMonth: 35,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "21",
-    name: "Eduardo Moreira",
-    whatsapp: "+55 61 98334-4556",
-    status: "Ativo",
-    messageCount: 125,
-    lastConversation: "Hoje, 10:50",
-    plansGeneratedMonth: 74,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "eduardo.moreira@ceruti.com.br" },
-  },
-  {
-    id: "22",
-    name: "Priscila Nogueira",
-    whatsapp: "+55 19 99445-5667",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "23",
-    name: "Felipe Castro",
-    whatsapp: "+55 81 98556-6778",
-    status: "Ativo",
-    messageCount: 95,
-    lastConversation: "Hoje, 09:15",
-    plansGeneratedMonth: 55,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "24",
-    name: "Tatiana Azevedo",
-    whatsapp: "+55 71 99667-7889",
-    status: "Ativo",
-    messageCount: 102,
-    lastConversation: "Hoje, 11:40",
-    plansGeneratedMonth: 61,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "25",
-    name: "Vinícius Cardoso",
-    whatsapp: "+55 48 98778-8990",
-    status: "Ativo",
-    messageCount: 88,
-    lastConversation: "Ontem, 17:05",
-    plansGeneratedMonth: 49,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "vinicius.cardoso@ceruti.com.br" },
-  },
-];
-
-export function generateSalespersonEmail(name: string): string {
-  const normalized = name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, "")
-    .trim()
-    .replace(/\s+/g, ".");
-  return `${normalized || "colaborador"}@ceruti.com.br`;
-}
-
-const INITIAL_SALESPEOPLE_WITH_EMAILS: Salesperson[] = INITIAL_SALESPEOPLE.map((s) => ({
-  ...s,
-  email: s.email || s.calendarIntegration?.email || generateSalespersonEmail(s.name),
-}));
-
 interface DashboardProps {
   accessToken: string;
   session: DashboardSession;
@@ -382,7 +71,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
-  const [salespeople, setSalespeople] = useState<Salesperson[]>(INITIAL_SALESPEOPLE_WITH_EMAILS);
+  const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [overviewSelection, setOverviewSelection] = useState<DashboardOverviewSelection>("7d");
   const [overviewStatus, setOverviewStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -503,7 +192,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
   const handleOpenEditEmail = (person: Salesperson) => {
     setOpenActionDropdownId(null);
     setEditingEmailPerson(person);
-    setEditEmail(person.email || generateSalespersonEmail(person.name));
+    setEditEmail(person.email || "");
   };
 
   const handleSaveEditEmail = (e: React.FormEvent) => {
@@ -589,7 +278,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
     const newSalesperson: Salesperson = {
       id: Math.random().toString(36).substr(2, 9),
       name: newName,
-      email: newEmail.trim() || generateSalespersonEmail(newName),
+      email: newEmail.trim() || undefined,
       whatsapp: `${newDDI} ${newWhatsapp}`,
       status: "Ativo",
       messageCount: 0,
@@ -1046,6 +735,12 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
             />
           ) : activeTab === 'equipe' ? (
             <>
+              <TeamAccessPanel
+                accessToken={accessToken}
+                organizationId={session.organization.id}
+                actorMembershipId={session.organization.membershipId}
+              />
+              <div className="hidden">
               {/* Highlighted Quota Card (Cota de Uso) */}
               <motion.div 
                 initial={{ opacity: 0, y: 12 }} 
@@ -1262,7 +957,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                             <span className="flex items-center space-x-2 min-w-0">
                               <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               <span className="font-mono text-xs text-slate-700 truncate group-hover:text-emerald-700">
-                                {person.email || generateSalespersonEmail(person.name)}
+                                {person.email || "Sem e-mail cadastrado"}
                               </span>
                             </span>
                             <Pencil className="w-3 h-3 text-slate-300 group-hover:text-emerald-600 shrink-0 ml-1" />
@@ -1380,7 +1075,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                                 >
                                   <Mail className="w-3.5 h-3.5 text-slate-400 group-hover/email:text-emerald-600 transition-colors shrink-0" />
                                   <span className="font-mono text-xs text-slate-700 group-hover/email:text-emerald-700 group-hover/email:underline underline-offset-2">
-                                    {person.email || generateSalespersonEmail(person.name)}
+                                    {person.email || "Sem e-mail cadastrado"}
                                   </span>
                                   <Pencil className="w-3 h-3 text-slate-300 opacity-0 group-hover/email:opacity-100 group-hover/email:text-emerald-600 transition-opacity shrink-0 ml-1" />
                                 </button>
@@ -1497,6 +1192,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                     </tbody>
                   </table>
                 </div>
+              </div>
               </div>
             </>
           ) : activeTab === 'monitoramento' ? (
@@ -1658,7 +1354,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                         value={newEmail}
                         onChange={(e) => setNewEmail(e.target.value)}
                         className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200 text-slate-900 text-sm placeholder:text-slate-400"
-                        placeholder="Ex: ana.souza@ceruti.com.br"
+                        placeholder="Ex: ana.souza@exemplo.com"
                       />
                     </div>
                   </div>
@@ -1733,7 +1429,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                       value={editEmail}
                       onChange={(e) => setEditEmail(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200 text-slate-900 text-sm placeholder:text-slate-400"
-                      placeholder="Ex: colaborador@ceruti.com.br"
+                      placeholder="Ex: colaborador@exemplo.com"
                     />
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1.5">

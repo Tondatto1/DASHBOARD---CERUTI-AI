@@ -269,6 +269,95 @@ export async function getDashboardOverview(
   return dashboardOverview(await request<unknown>(`/dashboard/overview?${params.toString()}`, { headers }, accessToken));
 }
 
+function mutationKey(value?: string) {
+  return value?.trim() || crypto.randomUUID();
+}
+
+export async function getTeamMembers(
+  accessToken: string,
+  organizationId: string,
+  input: { q?: string; limit?: number; cursor?: string } = {},
+): Promise<TeamMembersPage> {
+  if (!organizationId.trim()) throw new ApiError("Organização não selecionada.", 409, "ORGANIZATION_SELECTION_REQUIRED");
+  const params = new URLSearchParams();
+  if (input.q?.trim()) params.set("q", input.q.trim());
+  if (input.limit !== undefined) params.set("limit", String(input.limit));
+  if (input.cursor) params.set("cursor", input.cursor);
+  const suffix = params.toString();
+  return parseTeamMembersPage(await request<unknown>(`/dashboard/team/members${suffix ? `?${suffix}` : ""}`, {
+    headers: { "x-organization-id": organizationId },
+  }, accessToken));
+}
+
+export async function addTeamMember(
+  accessToken: string,
+  organizationId: string,
+  input: { name: string; phone: string; email?: string | null },
+  idempotencyKey?: string,
+) {
+  return request<unknown>("/dashboard/team/members", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-organization-id": organizationId,
+      "idempotency-key": mutationKey(idempotencyKey),
+    },
+    body: JSON.stringify({ ...input, email: input.email?.trim() || null }),
+  }, accessToken);
+}
+
+export async function changeTeamEmail(
+  accessToken: string,
+  organizationId: string,
+  membershipId: string,
+  email: string,
+  idempotencyKey?: string,
+) {
+  return request<unknown>(`/dashboard/team/members/${encodeURIComponent(membershipId)}/email`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      "x-organization-id": organizationId,
+      "idempotency-key": mutationKey(idempotencyKey),
+    },
+    body: JSON.stringify({ email }),
+  }, accessToken);
+}
+
+export async function changeTeamPhone(
+  accessToken: string,
+  organizationId: string,
+  membershipId: string,
+  phone: string,
+  idempotencyKey?: string,
+) {
+  return request<unknown>(`/dashboard/team/members/${encodeURIComponent(membershipId)}`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      "x-organization-id": organizationId,
+      "idempotency-key": mutationKey(idempotencyKey),
+    },
+    body: JSON.stringify({ phone }),
+  }, accessToken);
+}
+
+export async function removeTeamMember(
+  accessToken: string,
+  organizationId: string,
+  membershipId: string,
+  idempotencyKey?: string,
+) {
+  return request<unknown>(`/dashboard/team/members/${encodeURIComponent(membershipId)}`, {
+    method: "DELETE",
+    headers: {
+      "x-organization-id": organizationId,
+      "idempotency-key": mutationKey(idempotencyKey),
+    },
+  }, accessToken);
+}
+
 export async function logout(accessToken: string) {
   await request<unknown>("/identity/logout", { method: "POST" }, accessToken);
 }
+import { parseTeamMembersPage, type TeamMember, type TeamMembersPage } from "../dashboard/team";
