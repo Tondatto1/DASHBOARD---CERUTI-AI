@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence } from "motion/react";
 import { getDashboardSession, login, logout, refresh, type DashboardOrganizationOption, type DashboardSession } from "./auth/api";
 import { clearSelectedOrganizationId, loginErrorMessage, readSelectedOrganizationId, rememberSelectedOrganizationId, resolveInitialSession, resolveSessionError, resolveSessionResponse, type InitialSessionResolution, type SessionStorageLike } from "./auth/session";
 import { Dashboard } from "./components/Dashboard";
 import { Login } from "./components/Login";
 import { OrganizationSelector } from "./components/OrganizationSelector";
+import { BrandLoadingScreen } from "./components/BrandLoadingScreen";
+import { showInitialBrandLoader } from "./dashboard/loading-presentation";
 
 type AuthState =
   | { status: "loading" }
@@ -60,7 +63,9 @@ async function loadDashboardSession(accessToken: string) {
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>({ status: "loading" });
+  const [initialDashboardPending, setInitialDashboardPending] = useState(false);
   const restorePromiseRef = useRef<Promise<InitialSessionResolution> | null>(null);
+  const markInitialDashboardReady = useCallback(() => setInitialDashboardPending(false), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,15 +73,22 @@ export default function App() {
     restorePromiseRef.current ??= resolveInitialSession(refresh, loadDashboardSession);
     void restorePromiseRef.current
       .then((result) => {
-        if (!cancelled) setAuthState(initialSessionState(result));
+        if (!cancelled) {
+          setInitialDashboardPending(result.kind === "authenticated");
+          setAuthState(initialSessionState(result));
+        }
       })
       .catch(() => {
-        if (!cancelled) setAuthState({ status: "error" });
+        if (!cancelled) {
+          setInitialDashboardPending(false);
+          setAuthState({ status: "error" });
+        }
       });
     return () => { cancelled = true; };
   }, []);
 
   const handleLogin = async (email: string, password: string) => {
+    setInitialDashboardPending(false);
     setAuthState({ status: "authenticating" });
     let accessToken = "";
     try {
@@ -113,6 +125,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    setInitialDashboardPending(false);
     if (authState.status === "authenticated" || authState.status === "organization-selection") {
       if (authState.accessToken) await logout(authState.accessToken).catch(() => undefined);
     }
@@ -128,20 +141,13 @@ export default function App() {
     setAuthState({ status: "unauthenticated" });
   };
 
-  if (authState.status === "loading") {
-    return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white">Carregando sessão...</div>;
-  }
-
+  let page: ReactNode = null;
   if (authState.status === "authenticated") {
-    return <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} />;
-  }
-
-  if (authState.status === "organization-selection" && authState.accessToken) {
-    return <OrganizationSelector organizations={authState.organizations} error={authState.error} onSelect={handleOrganizationSelect} />;
-  }
-
-  if (authState.status === "organization-selection-unavailable") {
-    return (
+    page = <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} onInitialDashboardDataReady={markInitialDashboardReady} />;
+  } else if (authState.status === "organization-selection" && authState.accessToken) {
+    page = <OrganizationSelector organizations={authState.organizations} error={authState.error} onSelect={handleOrganizationSelect} />;
+  } else if (authState.status === "organization-selection-unavailable") {
+    page = (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
         <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-2xl">
           <h1 className="text-xl font-bold text-slate-900">Organização não selecionada</h1>
@@ -150,10 +156,8 @@ export default function App() {
         </div>
       </div>
     );
-  }
-
-  if (authState.status === "error") {
-    return (
+  } else if (authState.status === "error") {
+    page = (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
         <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-2xl">
           <h1 className="text-xl font-bold text-slate-900">Sessão indisponível</h1>
@@ -162,7 +166,21 @@ export default function App() {
         </div>
       </div>
     );
+  } else if (authState.status !== "loading") {
+    page = <Login onLogin={handleLogin} isSubmitting={authState.status === "authenticating"} error={authState.error} />;
   }
 
-  return <Login onLogin={handleLogin} isSubmitting={authState.status === "authenticating"} error={authState.error} />;
+  const loaderSession = authState.status === "loading"
+    ? "loading"
+    : authState.status === "authenticated" ? "authenticated" : "terminal";
+  const showLoader = showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
+
+  return (
+    <div className="relative min-h-screen">
+      <div aria-hidden={showLoader || undefined} inert={showLoader || undefined}>{page}</div>
+      <AnimatePresence initial={false}>
+        {showLoader && <BrandLoadingScreen key="initial-dashboard-loader" />}
+      </AnimatePresence>
+    </div>
+  );
 }

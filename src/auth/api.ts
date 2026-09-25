@@ -59,6 +59,12 @@ export interface DashboardOverview {
   attentionRequired: DashboardAttentionRequired[];
 }
 
+export interface DashboardBillingSummary {
+  contractedSeats: number;
+  occupiedSeats: number;
+  availableSeats: number;
+}
+
 export interface AccessSession {
   accessToken: string;
   accessExpiresAt: string;
@@ -200,6 +206,22 @@ function dashboardOverview(value: unknown): DashboardOverview {
   };
 }
 
+function dashboardBillingSummary(value: unknown): DashboardBillingSummary {
+  const summary = value as Partial<DashboardBillingSummary> | null;
+  if (
+    typeof summary?.contractedSeats !== "number"
+    || typeof summary.occupiedSeats !== "number"
+    || typeof summary.availableSeats !== "number"
+  ) {
+    throw new ApiError("Resumo de capacidade inválido.", 502, "INVALID_API_RESPONSE");
+  }
+  return {
+    contractedSeats: summary.contractedSeats,
+    occupiedSeats: summary.occupiedSeats,
+    availableSeats: summary.availableSeats,
+  };
+}
+
 async function request<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("accept", "application/json");
@@ -269,6 +291,15 @@ export async function getDashboardOverview(
   return dashboardOverview(await request<unknown>(`/dashboard/overview?${params.toString()}`, { headers }, accessToken));
 }
 
+export async function getDashboardBillingSummary(accessToken: string, organizationId: string) {
+  if (!organizationId.trim()) {
+    throw new ApiError("Organização não selecionada.", 409, "ORGANIZATION_SELECTION_REQUIRED");
+  }
+  return dashboardBillingSummary(await request<unknown>("/dashboard/billing/summary", {
+    headers: { "x-organization-id": organizationId },
+  }, accessToken));
+}
+
 function mutationKey(value?: string) {
   return value?.trim() || crypto.randomUUID();
 }
@@ -302,7 +333,11 @@ export async function addTeamMember(
       "x-organization-id": organizationId,
       "idempotency-key": mutationKey(idempotencyKey),
     },
-    body: JSON.stringify({ ...input, email: input.email?.trim() || null }),
+    body: JSON.stringify({
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      email: input.email?.trim() || null,
+    }),
   }, accessToken);
 }
 
@@ -320,7 +355,7 @@ export async function changeTeamEmail(
       "x-organization-id": organizationId,
       "idempotency-key": mutationKey(idempotencyKey),
     },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email: email.trim() }),
   }, accessToken);
 }
 
@@ -338,7 +373,7 @@ export async function changeTeamPhone(
       "x-organization-id": organizationId,
       "idempotency-key": mutationKey(idempotencyKey),
     },
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({ phone: phone.trim() }),
   }, accessToken);
 }
 

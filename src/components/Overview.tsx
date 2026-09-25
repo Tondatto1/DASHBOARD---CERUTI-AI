@@ -17,6 +17,7 @@ import {
   type DashboardOverviewSelection,
 } from '../auth/api';
 import { categoryPresentation, overviewErrorState } from '../dashboard/overview';
+import { LoadingSkeleton } from './LoadingSkeleton';
 
 function formatDateDaysAgo(daysAgo: number) {
   const date = new Date();
@@ -122,15 +123,35 @@ export function Overview({
     : 0;
   const remainingSlots = capacity?.availableSeats ?? 0;
 
-  if (overviewStatus === 'loading' || !overview) {
+  if (overviewStatus === 'loading') {
     return (
-      <div className="w-full min-h-[290px] rounded-3xl border border-slate-200 bg-white p-8 flex items-center justify-center text-slate-500">
-        <span className="font-semibold">Carregando visão geral...</span>
+      <div className="overview-skeleton w-full space-y-6" aria-busy="true">
+        <span className="sr-only" role="status">Carregando dados da visão geral</span>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="min-h-[290px] overflow-hidden rounded-3xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-white p-5 shadow-sm sm:p-8" aria-hidden="true">
+            <div className="flex items-center justify-between"><LoadingSkeleton className="h-6 w-52 max-w-[65%] rounded-lg" /><LoadingSkeleton className="h-12 w-12 rounded-2xl" /></div>
+            <LoadingSkeleton className="mt-8 h-16 w-48 rounded-xl" />
+            <LoadingSkeleton className="mt-4 h-4 w-60 max-w-full rounded" />
+            <div className="mt-9 border-t border-emerald-100 pt-5"><LoadingSkeleton className="h-4 w-3/4 rounded" /><LoadingSkeleton className="mt-4 h-3 w-full rounded-full" /></div>
+          </section>
+          <section className="min-h-[290px] rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8" aria-hidden="true">
+            <div className="flex items-center justify-between"><LoadingSkeleton className="h-6 w-56 max-w-[70%] rounded-lg" /><LoadingSkeleton className="h-12 w-12 rounded-2xl" /></div>
+            <LoadingSkeleton className="mt-8 h-16 w-40 rounded-xl" />
+            <LoadingSkeleton className="mt-4 h-4 w-48 rounded" />
+            <LoadingSkeleton className="mt-9 h-3 w-full rounded-full" />
+          </section>
+          <section className="min-h-[290px] rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8" aria-hidden="true">
+            <div className="flex items-center justify-between"><LoadingSkeleton className="h-6 w-64 max-w-[75%] rounded-lg" /><LoadingSkeleton className="h-12 w-12 rounded-2xl" /></div>
+            <LoadingSkeleton className="mt-6 h-10 w-full rounded-xl" />
+            <div className="mt-7 flex items-center justify-between"><LoadingSkeleton className="h-16 w-36 rounded-xl" /><LoadingSkeleton className="h-8 w-28 rounded-lg" /></div>
+            <LoadingSkeleton className="mt-7 h-4 w-2/3 rounded" />
+          </section>
+        </div>
       </div>
     );
   }
 
-  if (overviewStatus === 'error') {
+  if (overviewStatus === 'error' || !overview) {
     const message = overviewError?.kind === 'organization-selection'
       ? 'Selecione uma organização para visualizar a visão geral.'
       : overviewError?.kind === 'forbidden'

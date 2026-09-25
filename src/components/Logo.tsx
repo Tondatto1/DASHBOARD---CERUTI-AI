@@ -8,7 +8,7 @@ interface LogoProps {
 
 export function Logo({
   className = "w-8 h-8",
-  imgClassName = "w-full h-full object-cover",
+  imgClassName = "w-full h-full object-contain",
   alt = "Ceruti Logo"
 }: LogoProps) {
   return (
@@ -16,7 +16,7 @@ export function Logo({
       className={`relative inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 border border-slate-200/80 bg-white shadow-xs select-none ${className}`}
     >
       <img
-        src="/favicon.png"
+        src="/favicon.svg"
         alt={alt}
         className={`w-full h-full object-cover rounded-full ${imgClassName}`}
         referrerPolicy="no-referrer"

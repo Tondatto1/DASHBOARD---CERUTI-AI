@@ -26,7 +26,7 @@ import {
   Mail,
   Menu,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { Salesperson } from "../types";
 import { Logo } from "./Logo";
 import Prism from "./Prism";
@@ -41,6 +41,7 @@ import { whatsappStatusLabel } from "../auth/session";
 import { overviewErrorState } from "../dashboard/overview";
 import { capacityDisplayState } from "../dashboard/capacity";
 import { createLatestOverviewLoader, overviewRequestView, overviewSelectionKey } from "../dashboard/overview-loader";
+import { focusCapacityTarget, handleDialogKeydown, navigateToCollaboratorCapacity, restoreOpenerFocus } from "../dashboard/team-interactions";
 
 const COUNTRIES = [
   { code: "+55", flag: "br", name: "Brasil" },
@@ -68,9 +69,10 @@ interface DashboardProps {
   accessToken: string;
   session: DashboardSession;
   onLogout: () => void;
+  onInitialDashboardDataReady?: () => void;
 }
 
-export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
+export function Dashboard({ accessToken, session, onLogout, onInitialDashboardDataReady }: DashboardProps) {
   const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [overviewSelection, setOverviewSelection] = useState<DashboardOverviewSelection>("7d");
@@ -79,6 +81,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
   const [overviewReloadKey, setOverviewReloadKey] = useState(0);
   const [overviewLoadedKey, setOverviewLoadedKey] = useState<string | null>(null);
   const overviewLoaderRef = useRef(createLatestOverviewLoader());
+  const initialOverviewResolved = useRef(false);
   const [newEmail, setNewEmail] = useState("");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -131,6 +134,53 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
   const [isEditDDIDropdownOpen, setIsEditDDIDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [teamAddRequest, setTeamAddRequest] = useState(0);
+  const [consumedTeamAddRequest, setConsumedTeamAddRequest] = useState(0);
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
+  const mobileDrawerOpener = useRef<HTMLElement | null>(null);
+  const drawerWasOpen = useRef(false);
+  const reduceMotion = useReducedMotion();
+  const [plansFocusRequest, setPlansFocusRequest] = useState(0);
+
+  useEffect(() => {
+    if (activeTab !== 'equipe') setConsumedTeamAddRequest(teamAddRequest);
+  }, [activeTab, teamAddRequest]);
+
+  useEffect(() => {
+    if (isMobileDrawerOpen) {
+      drawerWasOpen.current = true;
+      const frame = requestAnimationFrame(() => {
+        mobileDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (drawerWasOpen.current) {
+      drawerWasOpen.current = false;
+      restoreOpenerFocus(mobileDrawerOpener.current);
+      mobileDrawerOpener.current = null;
+    }
+    return undefined;
+  }, [isMobileDrawerOpen]);
+
+  useEffect(() => {
+    if (!plansFocusRequest || activeTab !== 'planos') return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById('increase-collaborators-card');
+      if (target) {
+        focusCapacityTarget(target);
+        target.classList.add('capacity-card-highlight');
+        window.setTimeout(() => target.classList.remove('capacity-card-highlight'), 1800);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [plansFocusRequest, activeTab]);
+
+  function openPlansCapacity() {
+    navigateToCollaboratorCapacity(
+      (tab) => setActiveTab(tab),
+      () => setPlansFocusRequest((value) => value + 1),
+    );
+  }
 
   const filteredSalespeople = salespeople.filter((s) => {
     const q = searchQuery.toLowerCase().trim();
@@ -155,10 +205,18 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
       setOverview(result);
       setOverviewLoadedKey(requestKey);
       setOverviewStatus("ready");
+      if (!initialOverviewResolved.current) {
+        initialOverviewResolved.current = true;
+        onInitialDashboardDataReady?.();
+      }
     }).catch((error: unknown) => {
       setOverviewLoadedKey(requestKey);
       setOverviewStatus("error");
       setOverviewError(overviewErrorState(error));
+      if (!initialOverviewResolved.current) {
+        initialOverviewResolved.current = true;
+        onInitialDashboardDataReady?.();
+      }
     });
   }, [accessToken, overviewReloadKey, overviewSelection, session.organization.id]);
 
@@ -310,67 +368,46 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
       <aside
         className={`${
           isSidebarCollapsed ? 'w-20' : 'w-64'
-        } bg-white border-r border-slate-200 flex flex-col hidden md:flex transition-[width] duration-300 ease-in-out shrink-0 select-none`}
+        } bg-white border-r border-slate-200 flex flex-col hidden md:flex transition-[width] duration-300 ease-in-out shrink-0 select-none overflow-x-hidden`}
       >
         {/* Top Header of Sidebar */}
         {isSidebarCollapsed ? (
-          <div className="py-4 px-2 flex flex-col items-center space-y-2 border-b border-slate-100">
+          <div className="py-4 px-2 flex flex-col items-center border-b border-slate-100">
             <Logo className="w-8 h-8 shrink-0" />
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="p-1.5 text-slate-400 hover:text-[#00a83e] hover:bg-emerald-50 rounded-lg transition-colors"
-              title="Expandir menu lateral"
-              aria-label="Expandir menu lateral"
-            >
-              <PanelLeftOpen className="w-4 h-4" />
-            </button>
           </div>
         ) : (
-          <div className="p-5 flex items-center justify-between border-b border-slate-100">
+          <div className="p-5 flex items-center border-b border-slate-100">
             <div className="flex items-center space-x-2.5">
               <Logo className="w-8 h-8 shrink-0" />
               <span className="text-xl font-bold tracking-tight text-slate-900">Ceruti</span>
             </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-              title="Recolher menu lateral"
-              aria-label="Recolher menu lateral"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
           </div>
         )}
 
         {/* Navigation Items */}
-        <nav className={`flex-1 ${isSidebarCollapsed ? 'px-2 py-4 space-y-2' : 'px-3 py-4 space-y-1'} overflow-y-auto`}>
+        <nav className={`flex-1 ${isSidebarCollapsed ? 'px-2 py-4 space-y-2' : 'px-3 py-4 space-y-1'} overflow-y-auto overflow-x-hidden`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             
             if (isSidebarCollapsed) {
               return (
-                <div key={item.id} className="relative group flex justify-center">
+                <div key={item.id} className="flex justify-center">
                   <button
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 ${
+                    className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                       isActive
                         ? 'bg-emerald-50 text-[#00a83e] shadow-xs ring-1 ring-emerald-200/60'
                         : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                     aria-label={item.label}
+                    title={item.label}
+                    aria-current={isActive ? 'page' : undefined}
                   >
                     <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#00a83e]' : 'text-slate-500'}`} />
                   </button>
 
-                  {/* Tooltip on hover */}
-                  <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                    {item.label}
-                    <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-                  </div>
                 </div>
               );
             }
@@ -380,7 +417,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-200 active:scale-95 ${
+                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   isActive
                     ? 'bg-emerald-50 text-[#00a83e] font-semibold ring-1 ring-emerald-200/50'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -396,28 +433,19 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
         {/* User Profile and Logout */}
         {isSidebarCollapsed ? (
           <div className="p-3 border-t border-slate-100 flex flex-col items-center space-y-3">
-            <div className="relative group">
-              <div className="w-9 h-9 rounded-full bg-slate-200 border-2 border-white shadow-xs overflow-hidden flex items-center justify-center shrink-0 cursor-default">
+            <div title={`${roleLabel || "Dashboard"} • ${session.organization.name}`} className="w-9 h-9 rounded-full bg-slate-200 border-2 border-white shadow-xs overflow-hidden flex items-center justify-center shrink-0 cursor-default">
                 <div className="bg-slate-400 w-full h-full flex items-center justify-center text-white text-xs font-bold">A</div>
-              </div>
-              <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                {roleLabel || "Dashboard"} &bull; {session.organization.name}
-                <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-              </div>
             </div>
-            <div className="relative group">
+            <div>
               <button
                 type="button"
                 onClick={onLogout}
                 className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
                 aria-label="Sair"
+                title="Sair"
               >
                 <LogOut className="w-4 h-4" />
               </button>
-              <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                Sair
-                <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-              </div>
             </div>
           </div>
         ) : (
@@ -464,22 +492,27 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
           <div className="flex items-center space-x-2 md:hidden">
             <button
               type="button"
-              onClick={() => setIsMobileDrawerOpen(true)}
-              className="p-2 -ml-1 text-slate-700 hover:text-[#00a83e] hover:bg-slate-100 rounded-xl transition-colors shrink-0"
-              aria-label="Abrir menu de navegação"
+              onClick={(event) => {
+                if (!isMobileDrawerOpen) mobileDrawerOpener.current = event.currentTarget;
+                setIsMobileDrawerOpen((open) => !open);
+              }}
+              className="p-2 -ml-1 text-slate-700 hover:text-[#00a83e] hover:bg-slate-100 rounded-xl transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={isMobileDrawerOpen ? "Fechar menu de navegação" : "Abrir menu de navegação"}
+              aria-expanded={isMobileDrawerOpen}
+              aria-controls="mobile-navigation-drawer"
             >
-              <Menu className="w-5 h-5" />
+              {isMobileDrawerOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center space-x-1.5 shrink-0">
               <Logo className="w-7 h-7 shrink-0" />
               <span className="text-base font-black tracking-tight text-slate-900 hidden xs:inline">Ceruti</span>
             </div>
             <div className="h-4 w-px bg-slate-200 mx-1 hidden xs:block" />
-            <span className="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full truncate max-w-[120px] sm:max-w-[200px]">
+              <span className="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full truncate max-w-[105px] sm:max-w-[200px]">
               {activeTab === 'visao-geral'
                 ? 'Visão Geral'
                 : activeTab === 'equipe'
-                ? 'Equipe'
+                ? 'Gestão de Acessos'
                 : activeTab === 'monitoramento'
                 ? 'Monitoramento'
                 : activeTab === 'calendario'
@@ -522,24 +555,17 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
 
           {/* Header Action Buttons */}
           <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
+            {activeTab === 'equipe' && (
+              <button type="button" onClick={() => setTeamAddRequest((value) => value + 1)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00a83e] px-3 sm:px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#008a33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                <Plus className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Adicionar Colaborador</span><span className="sm:hidden">Adicionar</span>
+              </button>
+            )}
             {whatsappLabel && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700" title="Status do WhatsApp">
                 <Smartphone className="h-3.5 w-3.5" />
                 {whatsappLabel}
               </span>
             )}
-            {activeTab === 'equipe' && (
-              <button
-                onClick={() => setIsModalOpen(true)}
-                disabled={capacityState.kind !== "ready" || availableSeats === null || availableSeats <= 0}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#00a83e] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md shadow-emerald-500/20 hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:transform-none disabled:cursor-not-allowed transition-all duration-200 active:scale-95 flex items-center space-x-1 sm:space-x-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Adicionar Colaborador</span>
-                <span className="inline sm:hidden text-xs">Novo</span>
-              </button>
-            )}
-
             <button
               onClick={onLogout}
               className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors md:hidden"
@@ -559,7 +585,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: reduceMotion ? 0 : 0.2 }}
                 onClick={() => setIsMobileDrawerOpen(false)}
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
               />
@@ -568,7 +594,17 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                 initial={{ x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
-                transition={{ type: "spring", damping: 26, stiffness: 280 }}
+                transition={reduceMotion ? { duration: 0 } : { type: "spring", damping: 26, stiffness: 280 }}
+                id="mobile-navigation-drawer"
+                ref={mobileDrawerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Menu de navegação"
+                tabIndex={-1}
+                onKeyDown={(event) => {
+                  const focusable = [...(mobileDrawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])];
+                  handleDialogKeydown(event, focusable, document.activeElement as HTMLElement | null, () => setIsMobileDrawerOpen(false));
+                }}
                 className="relative w-[300px] max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10 overflow-hidden"
               >
                 {/* Drawer Header */}
@@ -580,14 +616,6 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                       <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">Agro CRM</span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsMobileDrawerOpen(false)}
-                    className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors"
-                    aria-label="Fechar menu"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
                 </div>
 
                 {/* User Card */}
@@ -633,7 +661,7 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                           setActiveTab(item.id as any);
                           setIsMobileDrawerOpen(false);
                         }}
-                        className={`w-full flex items-center justify-between p-3 rounded-xl text-left transition-all ${
+                        className={`w-full flex items-center justify-between p-3 rounded-xl text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                           isActive
                             ? 'bg-[#00a83e] text-white font-bold shadow-sm shadow-emerald-500/20'
                             : 'text-slate-700 hover:bg-slate-100 font-medium'
@@ -739,6 +767,11 @@ export function Dashboard({ accessToken, session, onLogout }: DashboardProps) {
                 accessToken={accessToken}
                 organizationId={session.organization.id}
                 actorMembershipId={session.organization.membershipId}
+                activeCollaborators={activeCount}
+                openAddRequest={teamAddRequest}
+                consumedAddRequest={consumedTeamAddRequest}
+                onConsumeAddRequest={setConsumedTeamAddRequest}
+                onIncreaseSeats={openPlansCapacity}
               />
               <div className="hidden">
               {/* Highlighted Quota Card (Cota de Uso) */}

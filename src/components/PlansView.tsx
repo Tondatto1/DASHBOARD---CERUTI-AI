@@ -211,10 +211,12 @@ export function PlansView({
 
         {/* CARD 2: Aumentar Quantidade de Colaboradores */}
         <motion.div
+          id="increase-collaborators-card"
+          tabIndex={-1}
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="lg:col-span-6 bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200/80 flex flex-col justify-between"
+          className="lg:col-span-6 bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200/80 flex flex-col justify-between outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
         >
           <div>
             <div className="flex items-center justify-between mb-4">

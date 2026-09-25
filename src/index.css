@@ -8,3 +8,89 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
+.team-edit-icon {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .team-edit-icon {
+    opacity: 0;
+  }
+
+  .team-edit-field:hover .team-edit-icon,
+  .team-edit-field:focus-visible .team-edit-icon {
+    opacity: 1;
+  }
+}
+
+.capacity-card-highlight {
+  animation: capacity-card-highlight 1.8s ease-out;
+}
+
+@keyframes capacity-card-highlight {
+  0%, 100% { box-shadow: 0 1px 2px rgb(15 23 42 / 0.06); }
+  18%, 58% { box-shadow: 0 0 0 4px rgb(0 168 62 / 0.18), 0 8px 24px rgb(0 168 62 / 0.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capacity-card-highlight { animation: none; outline: 2px solid rgb(0 168 62 / 0.35); outline-offset: 2px; }
+}
+
+.ceruti-skeleton {
+  display: block;
+  background-color: rgb(226 232 240 / 0.72);
+  background-image: linear-gradient(100deg, transparent 18%, rgb(255 255 255 / 0.78) 45%, transparent 72%);
+  background-size: 220% 100%;
+  animation: ceruti-skeleton-shimmer 1.55s ease-in-out infinite;
+}
+
+.ceruti-skeleton-static {
+  background-image: none;
+  animation: none;
+}
+
+@keyframes ceruti-skeleton-shimmer {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
+
+.brand-loader-mark {
+  position: relative;
+  isolation: isolate;
+}
+
+.brand-loader-halo::before {
+  position: absolute;
+  z-index: -1;
+  inset: -0.75rem;
+  border: 1px solid rgb(0 168 62 / 0.22);
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(0 168 62 / 0.12), transparent 72%);
+  content: '';
+  animation: ceruti-brand-halo 1.8s ease-in-out infinite;
+}
+
+@keyframes ceruti-brand-halo {
+  50% { transform: scale(1.045); opacity: 0.58; }
+}
+
+.team-capacity-alert-pulse {
+  animation: team-capacity-alert-pulse 0.95s ease-out 1;
+}
+
+.team-capacity-alert-static {
+  outline: 2px solid rgb(245 158 11 / 0.42);
+  outline-offset: 2px;
+}
+
+@keyframes team-capacity-alert-pulse {
+  18%, 62% { transform: translateX(2px); border-color: rgb(245 158 11 / 0.82); background-color: rgb(254 243 199 / 0.9); }
+  40%, 80% { transform: translateX(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ceruti-skeleton { background-image: none; animation: none; }
+  .brand-loader-halo::before { animation: none; }
+  .team-capacity-alert-pulse { animation: none; outline: 2px solid rgb(245 158 11 / 0.42); outline-offset: 2px; }
+}
+
