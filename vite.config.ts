@@ -8,7 +8,7 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
   const localApiProxy = createLocalApiProxy(env);
   return {
-    publicDir: 'Public',
+    publicDir: 'public',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
