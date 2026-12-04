@@ -1,10 +1,11 @@
 import type { DashboardOverviewSelection } from "../auth/api";
+import { dashboardKeys } from './keys';
 
 export function overviewSelectionKey(
   organizationId: string,
   selection: DashboardOverviewSelection,
 ) {
-  return JSON.stringify([organizationId, selection]);
+  return JSON.stringify(dashboardKeys.overview(organizationId, selection));
 }
 
 export function overviewRequestView<T>(
@@ -14,9 +15,27 @@ export function overviewRequestView<T>(
   overview: T | null,
 ) {
   if (loadedKey !== currentKey) {
-    return { status: "loading" as const, overview: null };
+    const organizationFor = (key: string | null) => {
+      if (!key) return null;
+      try { return JSON.parse(key)[1] as string; } catch { return null; }
+    };
+    const sameOrganization = organizationFor(loadedKey) === organizationFor(currentKey);
+    if (overview && sameOrganization) return {
+      status: 'ready' as const,
+      overview,
+      stale: true,
+      refreshing: status === 'loading',
+      refreshError: status === 'error',
+    };
+    return { status: "loading" as const, overview: null, stale: false, refreshing: false, refreshError: false };
   }
-  return { status, overview };
+  if (overview && status === 'loading') {
+    return { status: 'ready' as const, overview, stale: false, refreshing: true, refreshError: false };
+  }
+  if (overview && status === 'error') {
+    return { status: 'ready' as const, overview, stale: false, refreshing: false, refreshError: true };
+  }
+  return { status, overview, stale: false, refreshing: false, refreshError: false };
 }
 
 export function createLatestOverviewLoader() {

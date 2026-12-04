@@ -8,6 +8,7 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
   const localApiProxy = createLocalApiProxy(env);
   return {
+    publicDir: 'Public',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -24,6 +25,9 @@ export default defineConfig(({mode}) => {
         '/identity': localApiProxy,
         '/dashboard': localApiProxy,
       },
+      allowedHosts: [
+        "spectacular-surrounding-lenses-frequency.trycloudflare.com"
+      ],
     },
   };
 });

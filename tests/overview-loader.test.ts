@@ -45,7 +45,7 @@ test("stale overview errors are ignored after a newer request starts", async () 
   assert.equal(await second, "15d");
 });
 
-test("selection change hides previous metrics until the new response wins", async () => {
+test("period change keeps previous organization data visible until the new response wins", async () => {
   const loader = createLatestOverviewLoader();
   let currentKey = overviewSelectionKey("org-1", "7d");
   let loadedKey: string | null = currentKey;
@@ -63,7 +63,7 @@ test("selection change hides previous metrics until the new response wins", asyn
     }
   });
 
-  currentKey = overviewSelectionKey("org-2", "30d");
+  currentKey = overviewSelectionKey("org-1", "30d");
   const newKey = currentKey;
   const newRequest = loader.run(() => new Promise<string>((resolve) => {
     resolveNew = resolve;
@@ -74,22 +74,36 @@ test("selection change hides previous metrics until the new response wins", asyn
     }
   });
 
-  assert.deepEqual(overviewRequestView("ready", loadedKey, currentKey, loadedOverview), {
-    status: "loading",
-    overview: null,
+  assert.deepEqual(overviewRequestView("loading", loadedKey, currentKey, loadedOverview), {
+    status: "ready", overview: "A", stale: true, refreshing: true, refreshError: false,
   });
 
   resolveNew("B");
   await newRequest;
   assert.deepEqual(overviewRequestView("ready", loadedKey, currentKey, loadedOverview), {
-    status: "ready",
-    overview: "B",
+    status: "ready", overview: "B", stale: false, refreshing: false, refreshError: false,
   });
 
   resolveOld("A tardio");
   await oldRequest;
   assert.deepEqual(overviewRequestView("ready", loadedKey, currentKey, loadedOverview), {
-    status: "ready",
-    overview: "B",
+    status: "ready", overview: "B", stale: false, refreshing: false, refreshError: false,
+  });
+});
+
+test("organization change never carries a previous tenant's overview into the new selection", () => {
+  const view = overviewRequestView(
+    'loading',
+    overviewSelectionKey('org-1', '7d'),
+    overviewSelectionKey('org-2', '30d'),
+    'old organization data',
+  );
+  assert.deepEqual(view, { status: 'loading', overview: null, stale: false, refreshing: false, refreshError: false });
+});
+
+test('failed background refetch preserves cached overview and reports a localized refresh error state', () => {
+  const key = overviewSelectionKey('org-1', '7d');
+  assert.deepEqual(overviewRequestView('error', key, key, 'cached'), {
+    status: 'ready', overview: 'cached', stale: false, refreshing: false, refreshError: true,
   });
 });

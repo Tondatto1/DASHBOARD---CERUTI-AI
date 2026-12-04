@@ -46,7 +46,7 @@ const member = parseTeamMembersPage({
     roles: ['SELLER'],
     membershipStatus: 'ACTIVE',
     phone: { activePhoneE164: '+5511990000000', requestedPhoneE164: '+5511880000000', display: '+5511880000000', status: 'CHANGE_PENDING' },
-    lastUsedAt: null,
+    lastUsageAt: null,
   }],
   nextCursor: null,
 }).items[0];
@@ -112,7 +112,7 @@ test('menu actions include editable fields in order and omit removal for OWNER o
   const getActions = interactions.teamMenuActions as (value: typeof member, actorId: string) => Array<{ id: string; label: string; destructive?: boolean }>;
   const activeMember = parseTeamMembersPage({ items: [{
     membershipId: 'seller-2', name: 'Ana Souza', email: 'ana@example.test', roles: ['SELLER'], membershipStatus: 'ACTIVE',
-    phone: { activePhoneE164: '+5511990000000', requestedPhoneE164: null, display: '+5511990000000', status: 'ACTIVE' }, lastUsedAt: null,
+    phone: { activePhoneE164: '+5511990000000', requestedPhoneE164: null, display: '+5511990000000', status: 'ACTIVE' }, lastUsageAt: null,
   }], nextCursor: null }).items[0];
   assert.deepEqual(getActions(activeMember, 'other-actor'), [
     { id: 'email', label: 'Alterar e-mail' },
@@ -122,7 +122,7 @@ test('menu actions include editable fields in order and omit removal for OWNER o
   assert.deepEqual(getActions(activeMember, activeMember.membershipId).map((action) => action.id), ['email', 'phone']);
   const owner = parseTeamMembersPage({ items: [{
     membershipId: 'owner-1', name: 'Owner', email: null, roles: ['OWNER'], membershipStatus: 'ACTIVE',
-    phone: { activePhoneE164: null, requestedPhoneE164: null, display: null, status: 'ACTIVE' }, lastUsedAt: null,
+    phone: { activePhoneE164: null, requestedPhoneE164: null, display: null, status: 'ACTIVE' }, lastUsageAt: null,
   }], nextCursor: null }).items[0];
   assert.deepEqual(getActions(owner, 'other-actor').map((action) => action.id), ['email', 'phone']);
 });

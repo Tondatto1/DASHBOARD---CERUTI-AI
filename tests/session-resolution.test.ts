@@ -17,6 +17,8 @@ const session = {
     membershipId: "membership-1",
     roles: ["OWNER" as const],
     dashboardAccessMode: "FULL" as const,
+    plan: null,
+    capabilities: { overview: false, team: false, monitoring: false, automaticScheduling: false, intelligentCrm: false },
   },
   availableOrganizations: [{ id: "org-1", name: "Org 1", role: "OWNER" as const }],
 };

@@ -9,7 +9,7 @@ export function capacityDisplayState(
   if (status === "loading") {
     return { kind: "loading" as const, label: "Carregando capacidade..." };
   }
-  if (status === "error" || !overview) {
+  if (status === "error" || !overview || !overview.capacity) {
     return { kind: "error" as const, label: "Capacidade indisponível" };
   }
   return {

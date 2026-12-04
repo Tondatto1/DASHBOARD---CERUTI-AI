@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Search,
   X,
@@ -8,17 +8,16 @@ import {
   Flame,
   Kanban as KanbanIcon,
   List,
-  CalendarRange,
   Plus,
   SlidersHorizontal,
-  RotateCcw,
   Columns3,
-  ChevronDown,
   ArrowUpDown,
+  ChevronDown,
 } from "lucide-react";
-import { CRMTag, CRMDeal } from "../../types";
+import { CRMTag } from "../../types";
+import { CRMActionMenu } from "./CRMActionMenu";
 
-export type DateFilterPreset = "todas" | "semana" | "mes" | "proximos30" | "personalizado";
+export type DateFilterPreset = "todas" | "semana" | "proximos30" | "personalizado";
 
 interface CRMFilterBarProps {
   searchQuery: string;
@@ -38,8 +37,8 @@ interface CRMFilterBarProps {
   availableTags: CRMTag[];
   dealsCount: number;
   totalDealsCount: number;
-  viewMode: "kanban" | "lista" | "gantt";
-  setViewMode: (val: "kanban" | "lista" | "gantt") => void;
+  viewMode: "kanban" | "lista";
+  setViewMode: (val: "kanban" | "lista") => void;
   onOpenNewDealModal: () => void;
   onOpenTagManagerModal: () => void;
   onOpenColumnManagerModal: () => void;
@@ -49,372 +48,196 @@ interface CRMFilterBarProps {
   salespeopleList: string[];
 }
 
-export const CRMFilterBar: React.FC<CRMFilterBarProps> = ({
-  searchQuery,
-  setSearchQuery,
-  selectedSalesperson,
-  setSelectedSalesperson,
-  datePreset,
-  setDatePreset,
-  customStartDate,
-  setCustomStartDate,
-  customEndDate,
-  setCustomEndDate,
-  selectedPriority,
-  setSelectedPriority,
-  selectedTag,
-  setSelectedTag,
-  availableTags,
-  dealsCount,
-  totalDealsCount,
-  viewMode,
-  setViewMode,
-  onOpenNewDealModal,
-  onOpenTagManagerModal,
-  onOpenColumnManagerModal,
-  onOpenImportExportModal,
-  onResetFilters,
-  activeFiltersCount,
-  salespeopleList,
-}) => {
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+const formatDate = (value: string) => {
+  if (!value) return "";
+  return new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
+};
+
+export const CRMFilterBar: React.FC<CRMFilterBarProps> = (props) => {
+  const {
+    searchQuery, setSearchQuery, selectedSalesperson, setSelectedSalesperson,
+    datePreset, setDatePreset, customStartDate, setCustomStartDate,
+    customEndDate, setCustomEndDate, selectedPriority, setSelectedPriority,
+    selectedTag, setSelectedTag, availableTags, dealsCount, totalDealsCount,
+    viewMode, setViewMode, onOpenNewDealModal, onOpenTagManagerModal,
+    onOpenColumnManagerModal, onOpenImportExportModal, onResetFilters,
+    activeFiltersCount, salespeopleList,
+  } = props;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const filtersTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const closeOnOutside = (event: MouseEvent) => {
+      if (!filtersRef.current?.contains(event.target as Node)) setFiltersOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setFiltersOpen(false);
+        filtersTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [filtersOpen]);
+
+  const clearSalesperson = () => setSelectedSalesperson("todos");
+  const clearDate = () => {
+    setDatePreset("todas");
+    setCustomStartDate("");
+    setCustomEndDate("");
+  };
+  const clearPriority = () => setSelectedPriority("todas");
+  const clearTag = () => setSelectedTag("todas");
+  const dateLabel = datePreset === "semana"
+    ? "Próximos 7 dias"
+    : datePreset === "proximos30"
+      ? "Próximos 30 dias"
+      : datePreset === "personalizado"
+        ? [customStartDate && formatDate(customStartDate), customEndDate && formatDate(customEndDate)].filter(Boolean).join(" – ") || "Período personalizado"
+        : "";
 
   return (
-    <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/80 shadow-xs space-y-3">
-      {/* Linha 1: Busca Geral + Modos de Visualização + Botões de Gestão (Tags, Colunas, Novo Negócio) */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-        {/* Campo de Busca Rápida */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Buscar por produtor, fazenda, produto, cidade, tag ou colaborador..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-9 py-2 bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/90 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 transition-all focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20 focus:border-[#00a83e]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Grupo da Direita: Modos de Visualização & Botões de Configuração */}
-        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
-          {/* Seletor Visual Kanban / Lista / Gantt */}
-          <div className="inline-flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode("kanban")}
-              className={`py-1.5 px-3 rounded-lg font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                viewMode === "kanban"
-                  ? "bg-white text-[#00a83e] shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-              title="Quadro Kanban"
-            >
-              <KanbanIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Kanban</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("lista")}
-              className={`py-1.5 px-3 rounded-lg font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                viewMode === "lista"
-                  ? "bg-white text-[#00a83e] shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-              title="Tabela em Lista"
-            >
-              <List className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Lista</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("gantt")}
-              className={`py-1.5 px-3 rounded-lg font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                viewMode === "gantt"
-                  ? "bg-white text-[#00a83e] shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-              title="Cronograma Gantt"
-            >
-              <CalendarRange className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Gantt</span>
-            </button>
-          </div>
-
-          <div className="h-5 w-px bg-slate-200 hidden sm:block" />
-
-          {/* Botão Gerenciar Tags */}
-          <button
-            type="button"
-            onClick={onOpenTagManagerModal}
-            className="py-1.5 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shadow-2xs hover:border-slate-300 active:scale-95"
-            title="Adicionar, editar e remover tags"
-          >
-            <TagIcon className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Tags ({availableTags.length})</span>
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs sm:p-4">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <button type="button" disabled aria-disabled="true" aria-label="Funil Comercial, único funil disponível" className="inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700 disabled:opacity-100">
+            <span className="text-xs text-slate-500">Funil:</span>
+            <span>Comercial</span>
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            <span className="sr-only">Único funil disponível</span>
           </button>
-
-          {/* Botão Gerenciar Colunas */}
-          <button
-            type="button"
-            onClick={onOpenColumnManagerModal}
-            className="py-1.5 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shadow-2xs hover:border-slate-300 active:scale-95"
-            title="Adicionar, editar e organizar colunas do funil"
-          >
-            <Columns3 className="w-3.5 h-3.5 text-sky-600" />
-            <span>Colunas</span>
-          </button>
-
-          {/* Botão Importar / Exportar (Destacado & Minimalista) */}
-          <button
-            type="button"
-            onClick={onOpenImportExportModal}
-            className="py-1.5 px-3.5 bg-emerald-50/90 hover:bg-emerald-100 text-emerald-900 border border-emerald-300/90 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 group"
-            title="Importar e exportar dados e modelo padrão de planilha"
-          >
-            <ArrowUpDown className="w-3.5 h-3.5 text-[#00a83e] group-hover:scale-110 transition-transform" />
-            <span>Importar / Exportar</span>
-          </button>
-
-          {/* Botão Novo Negócio */}
           <button
             type="button"
             onClick={onOpenNewDealModal}
-            className="py-2 px-3.5 bg-[#00a83e] hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-emerald-600/20 hover:shadow-md transition-all flex items-center space-x-1.5 cursor-pointer active:scale-95"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#00a83e] px-3.5 text-xs font-bold text-white shadow-sm shadow-emerald-600/20 transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e] focus-visible:ring-offset-2"
           >
-            <Plus className="w-4 h-4" />
-            <span>Novo Negócio</span>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Novo negócio</span>
           </button>
         </div>
-      </div>
 
-      {/* Linha 2: Barra de Filtros Específicos (Data, Vendedor, Prioridade, Tag) */}
-      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* 1. Filtro de Data */}
-          <div className="relative">
-            <div className="inline-flex items-center bg-slate-50 border border-slate-200 rounded-xl p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setDatePreset("todas");
-                  setIsDatePickerOpen(false);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                  datePreset === "todas"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                Todas as Datas
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Buscar negócios, clientes e fazendas"
+              placeholder="Buscar negócios, clientes, fazendas..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              className="w-full rounded-xl border border-slate-200/90 bg-slate-50 py-2.5 pl-10 pr-9 text-xs font-medium text-slate-800 transition-all placeholder:text-slate-400 hover:bg-slate-100/80 focus:border-[#00a83e] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20"
+            />
+            {searchQuery && (
+              <button type="button" aria-label="Limpar busca" onClick={() => setSearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e]">
+                <X className="h-3.5 w-3.5" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDatePreset("semana");
-                  setIsDatePickerOpen(false);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                  datePreset === "semana"
-                    ? "bg-white text-[#00a83e] shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                Semana
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDatePreset("mes");
-                  setIsDatePickerOpen(false);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                  datePreset === "mes"
-                    ? "bg-white text-[#00a83e] shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                Mês
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDatePreset("proximos30");
-                  setIsDatePickerOpen(false);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer hidden sm:block ${
-                  datePreset === "proximos30"
-                    ? "bg-white text-[#00a83e] shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                30 Dias
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDatePreset("personalizado");
-                  setIsDatePickerOpen(!isDatePickerOpen);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center space-x-1 cursor-pointer ${
-                  datePreset === "personalizado"
-                    ? "bg-[#00a83e] text-white shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-                title="Definir período personalizado"
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Período</span>
-              </button>
-            </div>
-
-            {/* Popover de Data Personalizada */}
-            {isDatePickerOpen && datePreset === "personalizado" && (
-              <div className="absolute top-full left-0 mt-2 z-30 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5 w-72 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <span className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[#00a83e]" />
-                    <span>Intervalo de Datas</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsDatePickerOpen(false)}
-                    className="text-slate-400 hover:text-slate-600 p-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                      De (Data Início)
-                    </label>
-                    <input
-                      type="date"
-                      value={customStartDate}
-                      onChange={(e) => setCustomStartDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#00a83e]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                      Até (Data Fim)
-                    </label>
-                    <input
-                      type="date"
-                      value={customEndDate}
-                      onChange={(e) => setCustomEndDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#00a83e]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomStartDate("");
-                      setCustomEndDate("");
-                      setDatePreset("todas");
-                      setIsDatePickerOpen(false);
-                    }}
-                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700"
-                  >
-                    Limpar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsDatePickerOpen(false)}
-                    className="px-3 py-1 bg-[#00a83e] text-white text-[11px] font-bold rounded-lg shadow-2xs"
-                  >
-                    Aplicar
-                  </button>
-                </div>
-              </div>
             )}
           </div>
 
-          {/* 2. Filtro por Vendedor / Consultor */}
-          <div className="relative">
-            <select
-              value={selectedSalesperson}
-              onChange={(e) => setSelectedSalesperson(e.target.value)}
-              className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20 transition-all cursor-pointer"
-            >
-              <option value="todos">👤 Toda a Equipe</option>
-              {salespeopleList.map((sp) => (
-                <option key={sp} value={sp}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative" ref={filtersRef}>
+              <button
+                ref={filtersTriggerRef}
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-haspopup="dialog"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e] ${filtersOpen || activeFiltersCount ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Filtros</span>
+                {activeFiltersCount > 0 && <span className="rounded-full bg-[#00a83e] px-1.5 py-0.5 text-[10px] text-white">{activeFiltersCount}</span>}
+              </button>
+              {filtersOpen && (
+                <div role="dialog" aria-label="Filtros de negócios" className="absolute left-0 top-full z-30 mt-2 w-[min(21rem,calc(100vw-2rem))] space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:left-auto sm:right-0">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h3 className="text-sm font-bold text-slate-900">Filtrar negócios</h3>
+                    <button type="button" aria-label="Fechar filtros" onClick={() => setFiltersOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e]"><X className="h-4 w-4" /></button>
+                  </div>
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><User className="h-3.5 w-3.5" />Responsável</span>
+                    <select value={selectedSalesperson} onChange={(event) => setSelectedSalesperson(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/30">
+                      <option value="todos">Todos os vendedores</option>
+                      {salespeopleList.map((person) => <option key={person} value={person}>{person}</option>)}
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><Calendar className="h-3.5 w-3.5" />Previsão de fechamento</span>
+                    <select value={datePreset} onChange={(event) => setDatePreset(event.target.value as DateFilterPreset)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/30">
+                      <option value="todas">Todas</option>
+                      <option value="semana">Próximos 7 dias</option>
+                      <option value="proximos30">Próximos 30 dias</option>
+                      <option value="personalizado">Período personalizado</option>
+                    </select>
+                  </label>
+                  {datePreset === "personalizado" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-[10px] font-bold text-slate-500"><span>De</span><input aria-label="Data inicial" type="date" value={customStartDate} onChange={(event) => setCustomStartDate(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700" /></label>
+                      <label className="space-y-1 text-[10px] font-bold text-slate-500"><span>Até</span><input aria-label="Data final" type="date" value={customEndDate} onChange={(event) => setCustomEndDate(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700" /></label>
+                    </div>
+                  )}
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><Flame className="h-3.5 w-3.5" />Prioridade</span>
+                    <select value={selectedPriority} onChange={(event) => setSelectedPriority(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/30">
+                      <option value="todas">Todas</option><option value="alta">Alta</option><option value="média">Média</option><option value="baixa">Baixa</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><TagIcon className="h-3.5 w-3.5" />Tags</span>
+                    <select value={selectedTag} onChange={(event) => setSelectedTag(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/30">
+                      <option value="todas">Todas</option>{availableTags.map((tag) => <option key={tag.id} value={tag.name}>{tag.name}</option>)}
+                    </select>
+                  </label>
+                  <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+                    <span className="text-[11px] font-medium text-slate-500">Aplicação imediata</span>
+                    <button type="button" onClick={onResetFilters} className="rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">Limpar filtros</button>
+                  </div>
+                </div>
+              )}
+            </div>
 
-          {/* 3. Filtro por Prioridade */}
-          <div className="relative">
-            <select
-              value={selectedPriority}
-              onChange={(e) => setSelectedPriority(e.target.value)}
-              className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20 transition-all cursor-pointer"
-            >
-              <option value="todas">🎯 Todas as Prioridades</option>
-              <option value="alta">🔥 Alta Prioridade</option>
-              <option value="média">⚡ Média Prioridade</option>
-              <option value="baixa">🌱 Baixa Prioridade</option>
-            </select>
-          </div>
+            <div role="group" aria-label="Modo de visualização" className="inline-flex min-h-10 items-center rounded-xl border border-slate-200/70 bg-slate-100/90 p-1 text-xs">
+              <button type="button" aria-pressed={viewMode === "kanban"} onClick={() => setViewMode("kanban")} className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 font-bold transition-colors sm:px-3 ${viewMode === "kanban" ? "bg-white text-[#00a83e] shadow-xs" : "text-slate-500 hover:text-slate-800"}`}><KanbanIcon className="h-3.5 w-3.5" /><span className="hidden sm:inline">Kanban</span></button>
+              <button type="button" aria-pressed={viewMode === "lista"} onClick={() => setViewMode("lista")} className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 font-bold transition-colors sm:px-3 ${viewMode === "lista" ? "bg-white text-[#00a83e] shadow-xs" : "text-slate-500 hover:text-slate-800"}`}><List className="h-3.5 w-3.5" /><span className="hidden sm:inline">Lista</span></button>
+            </div>
 
-          {/* 4. Filtro por Tag */}
-          <div className="relative">
-            <select
-              value={selectedTag}
-              onChange={(e) => setSelectedTag(e.target.value)}
-              className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20 transition-all cursor-pointer"
-            >
-              <option value="todas">🏷️ Todas as Tags ({availableTags.length})</option>
-              {availableTags.map((tag) => (
-                <option key={tag.id} value={tag.name}>
-                  {tag.name}
-                </option>
-              ))}
-            </select>
+            <CRMActionMenu
+              label="Mais ações do funil"
+              items={[
+                { label: "Gerenciar colunas", icon: <Columns3 className="h-3.5 w-3.5" />, onSelect: onOpenColumnManagerModal },
+                { label: "Gerenciar tags", icon: <TagIcon className="h-3.5 w-3.5" />, onSelect: onOpenTagManagerModal },
+                { label: "Importar ou exportar", icon: <ArrowUpDown className="h-3.5 w-3.5" />, onSelect: onOpenImportExportModal },
+              ]}
+            />
           </div>
         </div>
 
-        {/* Resumo de Resultados e Reset */}
-        <div className="flex items-center space-x-2 shrink-0 text-xs">
-          <span className="font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-            {dealsCount} de {totalDealsCount} oportunidades
-          </span>
+        {activeFiltersCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" aria-label="Filtros ativos">
+            {selectedSalesperson !== "todos" && <FilterChip label={selectedSalesperson} onRemove={clearSalesperson} />}
+            {datePreset !== "todas" && <FilterChip label={dateLabel} onRemove={clearDate} />}
+            {selectedPriority !== "todas" && <FilterChip label={`${selectedPriority[0].toUpperCase()}${selectedPriority.slice(1)} prioridade`} onRemove={clearPriority} />}
+            {selectedTag !== "todas" && <FilterChip label={selectedTag} onRemove={clearTag} />}
+          </div>
+        )}
 
-          {activeFiltersCount > 0 && (
-            <button
-              type="button"
-              onClick={onResetFilters}
-              className="py-1 px-2 text-rose-600 hover:bg-rose-50 rounded-lg font-bold flex items-center space-x-1 transition-colors cursor-pointer"
-              title="Limpar todos os filtros aplicados"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Limpar ({activeFiltersCount})</span>
-            </button>
-          )}
+        <div className="text-right text-[11px] font-medium text-slate-500" aria-live="polite">
+          {dealsCount} de {totalDealsCount} negócios
         </div>
       </div>
     </div>
   );
 };
+
+const FilterChip: React.FC<{ label: string; onRemove: () => void }> = ({ label, onRemove }) => (
+  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-100 bg-emerald-50 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-800">
+    <span className="truncate">{label}</span>
+    <button type="button" aria-label={`Remover filtro ${label}`} onClick={onRemove} className="rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e]"><X className="h-3 w-3" /></button>
+  </span>
+);

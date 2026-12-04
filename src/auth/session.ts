@@ -105,3 +105,14 @@ export function whatsappStatusLabel(session: DashboardSession) {
   if (status === "PROVISIONING" || status === "CONFIGURANDO") return "Configurando WhatsApp";
   return undefined;
 }
+
+export function dashboardSidebarIdentity(session: DashboardSession) {
+  const role = session.organization.roles.includes('OWNER')
+    ? 'Gestor'
+    : session.organization.roles.includes('SELLER') ? 'Vendedor' : 'Usuário';
+  const displayName = session.user?.name?.trim() || 'Usuário';
+  const initials = displayName === 'Usuário'
+    ? 'U'
+    : displayName.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase('pt-BR');
+  return { displayName, ...(session.user?.email ? { email: session.user.email } : {}), initials, role };
+}

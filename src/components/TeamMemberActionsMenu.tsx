@@ -12,14 +12,20 @@ type Props = {
   onEditEmail(): void;
   onEditPhone(): void;
   onRemove(): void;
+  permissions?: { editEmail: boolean; editPhone: boolean; remove: boolean };
+  hideWhenEmpty?: boolean;
 };
 
-export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onEditEmail, onEditPhone, onRemove }: Props) {
+export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onEditEmail, onEditPhone, onRemove, permissions, hideWhenEmpty = false }: Props) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const actions = teamMenuActions(member, actorMembershipId);
+  const actions = permissions ? [
+    ...(permissions.editEmail ? [{ id: 'email' as const, label: 'Alterar e-mail' }] : []),
+    ...(permissions.editPhone ? [{ id: 'phone' as const, label: 'Alterar WhatsApp' }] : []),
+    ...(permissions.remove ? [{ id: 'remove' as const, label: 'Excluir colaborador', destructive: true }] : []),
+  ] : teamMenuActions(member, actorMembershipId);
 
   function close(restoreFocus = false) {
     setOpen(false);
@@ -61,7 +67,7 @@ export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onE
     };
   }, [open]);
 
-  if (!actions.length) return <span className="text-slate-300" aria-hidden="true">—</span>;
+  if (!actions.length) return hideWhenEmpty ? null : <span className="text-slate-300" aria-hidden="true">—</span>;
 
   const closeThen = (action: () => void) => {
     close();
@@ -83,7 +89,7 @@ export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onE
         aria-expanded={open}
         aria-controls={`team-actions-${member.membershipId}`}
         onClick={() => { setPosition(null); setOpen((value) => !value); }}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 lg:min-h-9 lg:min-w-9"
       >
         <MoreVertical className="h-5 w-5" aria-hidden="true" />
       </button>
@@ -95,7 +101,7 @@ export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onE
           aria-label={`Ações de ${member.name}`}
           style={position ? { top: position.top, left: position.left } : { top: 0, left: 0, visibility: 'hidden' }}
           onKeyDown={(event) => handleMenuKeydown(event, [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])], activeIndex(), () => close(), triggerRef.current ?? { focus() {} })}
-          className="fixed z-[100] max-h-[calc(100vh-1rem)] min-w-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-xl ring-1 ring-slate-900/5"
+          className="fixed z-[var(--layer-popover)] max-h-[calc(100vh-1rem)] min-w-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-xl ring-1 ring-slate-900/5"
         >
           {actions.map((action) => (
             <button

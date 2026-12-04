@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Lock, Mail } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { motion } from "motion/react";
 import GradientWaves from "./GradientWaves";
 import { Logo } from "./Logo";
@@ -13,6 +13,7 @@ interface LoginProps {
 export function Login({ onLogin, isSubmitting = false, error }: LoginProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -44,7 +45,10 @@ export function Login({ onLogin, isSubmitting = false, error }: LoginProps) {
               <label htmlFor="password" className="block text-sm font-semibold text-slate-700 mb-1.5">Senha</label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><Lock className="h-5 w-5 text-slate-400" /></div>
-                <input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="appearance-none block w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 hover:border-emerald-300 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200" placeholder="••••••••" />
+                <input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="appearance-none block w-full pl-10 pr-12 py-2.5 bg-white border border-slate-200 hover:border-emerald-300 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200" placeholder="••••••••" />
+                <button type="button" aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-y-0 right-1 flex w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00a83e]" aria-controls="password">
+                  {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+                </button>
               </div>
             </div>
           </div>

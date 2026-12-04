@@ -13,6 +13,8 @@ test("maps the API current user access status to Configurando WhatsApp", () => {
       membershipId: "membership-1",
       roles: ["OWNER"],
       dashboardAccessMode: "FULL",
+      plan: null,
+      capabilities: { overview: false, team: false, monitoring: false, automaticScheduling: false, intelligentCrm: false },
       whatsappStatus: "PROVISIONING",
     },
     availableOrganizations: [{ id: "org-1", name: "Org 1" }],
@@ -28,6 +30,8 @@ test("does not invent a WhatsApp status when the API omits it", () => {
       membershipId: "membership-1",
       roles: ["SELLER"],
       dashboardAccessMode: "FULL",
+      plan: null,
+      capabilities: { overview: false, team: false, monitoring: false, automaticScheduling: false, intelligentCrm: false },
     },
     availableOrganizations: [{ id: "org-1", name: "Org 1", role: "SELLER" }],
   }), undefined);

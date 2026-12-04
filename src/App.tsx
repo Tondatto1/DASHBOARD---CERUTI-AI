@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
-import { getDashboardSession, login, logout, refresh, type DashboardOrganizationOption, type DashboardSession } from "./auth/api";
+import { getCurrentAccessToken, getDashboardSession, login, logout, refresh, registerAuthSessionLifecycleHandlers, type DashboardOrganizationOption, type DashboardSession } from "./auth/api";
 import { clearSelectedOrganizationId, loginErrorMessage, readSelectedOrganizationId, rememberSelectedOrganizationId, resolveInitialSession, resolveSessionError, resolveSessionResponse, type InitialSessionResolution, type SessionStorageLike } from "./auth/session";
 import { Dashboard } from "./components/Dashboard";
+import { DashboardToaster } from "./components/DashboardToast";
 import { Login } from "./components/Login";
 import { OrganizationSelector } from "./components/OrganizationSelector";
+import { DashboardEmailConfirmation } from "./components/DashboardEmailConfirmation";
 import { BrandLoadingScreen } from "./components/BrandLoadingScreen";
 import { showInitialBrandLoader } from "./dashboard/loading-presentation";
+import { dashboardDataCache } from "./dashboard/cache";
+import { showDashboardToast } from "./dashboard/toasts";
+import { dashboardEmailConfirmationToken } from "./dashboard/team-email-confirmation";
+import { invalidateAfterTeamMemberMutation } from "./dashboard/events";
 
 type AuthState =
   | { status: "loading" }
@@ -33,10 +39,10 @@ function sessionState(accessToken: string, session: DashboardSession): AuthState
 
 function initialSessionState(result: InitialSessionResolution): AuthState {
   if (result.kind === "authenticated") {
-    return { status: "authenticated", accessToken: result.accessToken, session: result.session };
+    return { status: "authenticated", accessToken: getCurrentAccessToken() ?? result.accessToken, session: result.session };
   }
   if (result.kind === "organization-selection") {
-    return { status: "organization-selection", accessToken: result.accessToken, organizations: result.organizations };
+    return { status: "organization-selection", accessToken: getCurrentAccessToken() ?? result.accessToken, organizations: result.organizations };
   }
   if (result.kind === "organization-selection-unavailable") {
     return { status: "organization-selection-unavailable" };
@@ -63,9 +69,36 @@ async function loadDashboardSession(accessToken: string) {
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>({ status: "loading" });
+  const authStateRef = useRef(authState);
+  authStateRef.current = authState;
   const [initialDashboardPending, setInitialDashboardPending] = useState(false);
+  const [confirmedEmailToken, setConfirmedEmailToken] = useState<string | null>(null);
   const restorePromiseRef = useRef<Promise<InitialSessionResolution> | null>(null);
   const markInitialDashboardReady = useCallback(() => setInitialDashboardPending(false), []);
+  const refreshSelectedDashboardSession = useCallback(async () => {
+    const current = authStateRef.current;
+    if (current.status !== "authenticated") throw new Error("A sessão não está autenticada.");
+    const selectedOrganizationId = current.session.organization.id;
+    const next = await getDashboardSession(current.accessToken, selectedOrganizationId);
+    if (next.organization.id !== selectedOrganizationId) throw new Error("A sessão retornou outra organização.");
+    setAuthState((state) => state.status === "authenticated" && state.session.organization.id === selectedOrganizationId
+      ? sessionState(getCurrentAccessToken() ?? state.accessToken, next)
+      : state);
+    return next;
+  }, []);
+
+  useEffect(() => registerAuthSessionLifecycleHandlers({
+    onAccessTokenRefreshed: ({ accessToken }) => setAuthState((current) => {
+      if (current.status === "authenticated" || current.status === "organization-selection") return { ...current, accessToken };
+      return current;
+    }),
+    onSessionExpired: () => {
+      dashboardDataCache.clear();
+      setInitialDashboardPending(false);
+      clearSelectedOrganizationId(browserSessionStorage());
+      setAuthState({ status: "unauthenticated" });
+    },
+  }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,6 +121,7 @@ export default function App() {
   }, []);
 
   const handleLogin = async (email: string, password: string) => {
+    dashboardDataCache.clear();
     setInitialDashboardPending(false);
     setAuthState({ status: "authenticating" });
     let accessToken = "";
@@ -95,7 +129,7 @@ export default function App() {
       const access = await login(email, password);
       accessToken = access.accessToken;
       const session = await loadDashboardSession(accessToken);
-      setAuthState(sessionState(accessToken, session));
+      setAuthState(sessionState(getCurrentAccessToken() ?? accessToken, session));
     } catch (error) {
       const result = resolveSessionError(error);
       if (result.kind === "organization-selection") {
@@ -116,7 +150,7 @@ export default function App() {
     try {
       const session = await getDashboardSession(authState.accessToken, organizationId);
       rememberSelectedOrganizationId(browserSessionStorage(), organizationId);
-      setAuthState(sessionState(authState.accessToken, session));
+      setAuthState(sessionState(getCurrentAccessToken() ?? authState.accessToken, session));
     } catch (error) {
       const result = resolveSessionError(error);
       if (result.kind === "unauthenticated") setAuthState({ status: "unauthenticated", error: SESSION_LOAD_ERROR });
@@ -125,6 +159,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    dashboardDataCache.clear();
     setInitialDashboardPending(false);
     if (authState.status === "authenticated" || authState.status === "organization-selection") {
       if (authState.accessToken) await logout(authState.accessToken).catch(() => undefined);
@@ -141,9 +176,39 @@ export default function App() {
     setAuthState({ status: "unauthenticated" });
   };
 
+  const emailConfirmationToken = typeof window === "undefined"
+    ? null
+    : dashboardEmailConfirmationToken(window.location.pathname, window.location.search);
+  const handleEmailConfirmed = () => {
+    if (emailConfirmationToken) {
+      setConfirmedEmailToken(emailConfirmationToken);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("token");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // Keep confirmation successful in non-browser test environments.
+      }
+    }
+    showDashboardToast({ kind: "success", title: "E-mail atualizado", message: "Seu novo e-mail foi confirmado." });
+    if (authState.status === "authenticated") {
+      const current = authState;
+      invalidateAfterTeamMemberMutation(current.session.organization.id);
+      void getDashboardSession(current.accessToken, current.session.organization.id)
+        .then((session) => setAuthState(sessionState(getCurrentAccessToken() ?? current.accessToken, session)))
+        .catch(() => undefined);
+    }
+  };
+
   let page: ReactNode = null;
-  if (authState.status === "authenticated") {
-    page = <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} onInitialDashboardDataReady={markInitialDashboardReady} />;
+  if (authState.status === "authenticated" && emailConfirmationToken && emailConfirmationToken !== confirmedEmailToken) {
+    page = <DashboardEmailConfirmation accessToken={authState.accessToken} organizationId={authState.session.organization.id} token={emailConfirmationToken} onConfirmed={handleEmailConfirmed} />;
+  } else if (authState.status === "authenticated") {
+    page = (
+      <div key={authState.session.organization.id} className="h-full min-h-0">
+        <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} onRefreshSession={refreshSelectedDashboardSession} onInitialDashboardDataReady={markInitialDashboardReady} />
+      </div>
+    );
   } else if (authState.status === "organization-selection" && authState.accessToken) {
     page = <OrganizationSelector organizations={authState.organizations} error={authState.error} onSelect={handleOrganizationSelect} />;
   } else if (authState.status === "organization-selection-unavailable") {
@@ -176,11 +241,18 @@ export default function App() {
   const showLoader = showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
 
   return (
-    <div className="relative min-h-screen">
-      <div aria-hidden={showLoader || undefined} inert={showLoader || undefined}>{page}</div>
+    <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>
+      <div
+        aria-hidden={showLoader || undefined}
+        inert={showLoader || undefined}
+        className={authState.status === "authenticated" ? "h-full min-h-0" : undefined}
+      >
+        {page}
+      </div>
       <AnimatePresence initial={false}>
         {showLoader && <BrandLoadingScreen key="initial-dashboard-loader" />}
       </AnimatePresence>
+      <DashboardToaster />
     </div>
   );
 }
