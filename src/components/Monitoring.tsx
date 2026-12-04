@@ -21,6 +21,7 @@ import { shouldRefreshConversationHistory, subscribeDashboardInvalidation } from
 import { PeriodSelector } from './PeriodSelector';
 import { isOrganizationOwner, loadMembersWithSelfFallback, teamMemberFromActiveMembership } from '../dashboard/role-scope';
 import { formatPhoneE164 } from '../dashboard/phone-format';
+import { formatFullName, formatShortName, getInitials } from '../dashboard/user-name';
 
 const ConversationHistoryDialog = lazy(() => import('./ConversationHistoryDialog').then((module) => ({ default: module.ConversationHistoryDialog })));
 
@@ -41,11 +42,12 @@ function isInvalidTeamResponse(error: unknown) {
   return candidate?.name === 'TeamContractError' || candidate?.code === 'INVALID_API_RESPONSE';
 }
 
-const MonitoringMemberOption = memo(function MonitoringMemberOption({ member, selected, onSelect }: { member: TeamMember; selected: boolean; onSelect: (membershipId: string) => void }) {
-  return <button type="button" role="option" aria-selected={selected} onClick={() => onSelect(member.membershipId)} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 5.5rem' }} className={`flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${selected ? 'border border-emerald-200 bg-emerald-50' : 'hover:bg-slate-50'}`}>
+const MonitoringMemberOption = memo(function MonitoringMemberOption({ member, peers, selected, onSelect }: { member: TeamMember; peers: readonly string[]; selected: boolean; onSelect: (membershipId: string) => void }) {
+  const fullName = formatFullName(member.name);
+  return <button type="button" role="option" aria-label={`${fullName}, ${member.roleLabel}, ${teamPhoneDisplay(member)}`} aria-selected={selected} onClick={() => onSelect(member.membershipId)} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 5.5rem' }} className={`flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${selected ? 'border border-emerald-200 bg-emerald-50' : 'hover:bg-slate-50'}`}>
     <span className="flex min-w-0 items-center gap-3">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-600">{member.name.slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
-      <span className="min-w-0"><span className="block break-words text-sm font-bold leading-5 text-slate-800">{member.name}</span><span className="block break-words text-xs text-slate-600 [overflow-wrap:anywhere]">{teamPhoneDisplay(member)}</span><span className="mt-0.5 block text-[11px] text-slate-500">{member.roleLabel} · {member.membershipStatusLabel}</span></span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-black text-slate-600">{getInitials(member.name)}</span>
+      <span className="min-w-0"><span title={fullName} className="block break-words text-sm font-bold leading-5 text-slate-800">{formatShortName(member.name, peers)}</span><span className="block break-words text-xs text-slate-600 [overflow-wrap:anywhere]">{teamPhoneDisplay(member)}</span><span className="mt-0.5 block text-[11px] text-slate-500">{member.roleLabel} · {member.membershipStatusLabel}</span></span>
     </span>
     {selected && <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />}
   </button>;
@@ -423,7 +425,7 @@ export function Monitoring({ accessToken, organizationId, roles = ['OWNER'], cur
                   </div>
                   <div className="flex shrink-0 items-center justify-between px-2.5 pb-1.5 pt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400"><span>Equipe</span><span>{filteredMembers.length} membros</span></div>
                   <div className={`min-h-0 flex-1 ${monitoringMemberPickerLayout.listHeight} space-y-1 ${monitoringMemberPickerLayout.listScroll} pr-0.5`}>
-                    {filteredMembers.length ? filteredMembers.map((member) => <MonitoringMemberOption key={member.membershipId} member={member} selected={member.membershipId === selectedMember.membershipId} onSelect={selectMember} />) : <p className="px-2.5 py-5 text-center text-xs text-slate-500">Nenhum membro encontrado.</p>}
+                    {filteredMembers.length ? filteredMembers.map((member) => <MonitoringMemberOption key={member.membershipId} member={member} peers={monitoringMembers.map((item) => item.name)} selected={member.membershipId === selectedMember.membershipId} onSelect={selectMember} />) : <p className="px-2.5 py-5 text-center text-xs text-slate-500">Nenhum membro encontrado.</p>}
                   </div>
                 </div>
           )}

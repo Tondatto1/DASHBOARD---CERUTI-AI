@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import { MoreHorizontal, UserRound } from 'lucide-react';
 import type { CrmCustomer } from '../../dashboard/crm/api';
 import { placeCustomerMenu } from '../../dashboard/crm/customer-menu';
+import { formatFullName, formatShortName } from '../../dashboard/user-name';
 
-export function CRMCustomerCard({ customer, selected, isOwner, canEdit, ownerName, menuOpen: controlledMenuOpen, onMenuOpenChange, onOpen, onEdit }: {
-  customer: CrmCustomer; selected: boolean; isOwner: boolean; canEdit: boolean; ownerName?: string | null;
+export function CRMCustomerCard({ customer, selected, isOwner, canEdit, ownerName, ownerPeers = [], menuOpen: controlledMenuOpen, onMenuOpenChange, onOpen, onEdit }: {
+  customer: CrmCustomer; selected: boolean; isOwner: boolean; canEdit: boolean; ownerName?: string | null; ownerPeers?: readonly string[];
   menuOpen?: boolean; onMenuOpenChange?: (open: boolean) => void; onOpen: () => void; onEdit: () => void;
 }) {
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
@@ -23,6 +24,8 @@ export function CRMCustomerCard({ customer, selected, isOwner, canEdit, ownerNam
     if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
   };
   const kind = customer.personKind === 'PERSON' ? 'Pessoa' : customer.personKind === 'COMPANY' ? 'Empresa' : null;
+  const fullOwnerName = ownerName ? formatFullName(ownerName) : '';
+  const compactOwnerName = ownerName ? formatShortName(ownerName, ownerPeers) : '';
 
   useLayoutEffect(() => {
     if (!menuOpen || !triggerRef.current || !menuRef.current) return;
@@ -76,7 +79,7 @@ export function CRMCustomerCard({ customer, selected, isOwner, canEdit, ownerNam
         {kind && <span>{kind}</span>}{kind && <span aria-hidden="true">·</span>}
         <span className="font-mono text-[10px] text-slate-400">#{customer.id.slice(-6)}</span>
       </span>
-      <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-500"><UserRound size={12} aria-hidden="true" />{isOwner ? (ownerName ? `Responsável: ${ownerName}` : 'Sem responsável') : 'Na minha carteira'}</span>
+      <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-500"><UserRound size={12} aria-hidden="true" />{isOwner ? (ownerName ? <span title={fullOwnerName} aria-label={`Responsável: ${fullOwnerName}`}>Responsável: {compactOwnerName}</span> : 'Sem responsável') : 'Na minha carteira'}</span>
     </button>
     <button ref={triggerRef} type="button" aria-label={`Ações para ${customer.displayName}`} aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined} onClick={() => { setMenuPosition(null); updateMenuOpen(!menuOpen); }} className="absolute right-2 top-2 rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"><MoreHorizontal size={17} /></button>
     {menuOpen && typeof document !== 'undefined' ? createPortal(menu, document.body) : null}

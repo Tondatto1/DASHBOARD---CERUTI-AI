@@ -135,7 +135,7 @@ test("usage list filters zero-plan rows, keeps API count, and renders null phone
   const html = renderOverview(overview);
 
   assert.doesNotMatch(html, /Ver lista/);
-  assert.match(html, /Com plano/);
+  assert.match(html, /Com Plano/);
   assert.match(html, /Telefone não informado/);
   assert.doesNotMatch(html, /Sem plano/);
 });

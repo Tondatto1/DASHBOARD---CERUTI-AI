@@ -50,6 +50,7 @@ import { createDashboardEventStream, dispatchDashboardSseEvent, invalidateDashbo
 import { dashboardKeys, dashboardKeysInclude } from "../dashboard/keys";
 import { dashboardDataCache } from "../dashboard/cache";
 import { formatPhoneE164 } from "../dashboard/phone-format";
+import { formatFullName, getInitials } from "../dashboard/user-name";
 import type { DashboardMonitoringPeriod } from "../dashboard/monitoring";
 import { commercialFeatureNavigation, resolveCommercialFeatureClick, type CommercialFeatureNavigationItem } from "../dashboard/commercial-features";
 import { canAccessDashboardTab, dashboardTabQueryValue, initialDashboardTab, initialRestrictedDashboardTab } from "../dashboard/navigation";
@@ -651,7 +652,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                 <div className="bg-blue-100 text-blue-700 w-full h-full flex items-center justify-center text-xs font-bold">{sidebarIdentity.initials}</div>
               </div>
               <div className="flex flex-col text-left min-w-0">
-                <span className="text-sm font-semibold text-slate-900 truncate">{sidebarIdentity.displayName}</span>
+                <span className="text-sm font-semibold text-slate-900 truncate" title={sidebarIdentity.fullName} aria-label={sidebarIdentity.fullName}>{sidebarIdentity.displayName}</span>
                 <span className="text-xs text-slate-500 truncate">{sidebarIdentity.role}</span>
               </div>
             </div>
@@ -823,7 +824,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                       {sidebarIdentity.initials}
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">{sidebarIdentity.displayName}</h4>
+                      <h4 className="font-bold text-slate-900 text-sm truncate" title={sidebarIdentity.fullName} aria-label={sidebarIdentity.fullName}>{sidebarIdentity.displayName}</h4>
                     </div>
                   </div>
                   {!restrictedMode && <div className="bg-white border border-emerald-200/70 rounded-xl p-2.5 flex items-center justify-between text-xs shadow-2xs">
@@ -1045,10 +1046,10 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center space-x-3 min-w-0">
                             <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 font-black text-xs flex items-center justify-center border border-slate-200 shrink-0">
-                              {person.name.charAt(0)}
+                              {getInitials(person.name)}
                             </div>
                             <div className="min-w-0">
-                              <h5 className="font-bold text-slate-900 text-sm truncate">{person.name}</h5>
+                              <h5 className="font-bold text-slate-900 text-sm truncate" title={formatFullName(person.name)}>{formatFullName(person.name)}</h5>
                               <span
                                 className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded-md uppercase tracking-wider mt-0.5 ${
                                   person.status === "Ativo"
@@ -1238,11 +1239,11 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                               <td className="px-5 sm:px-6 py-4 whitespace-nowrap">
                                 <div className="flex items-center space-x-3">
                                   <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center border border-slate-200 shrink-0 shadow-xs group-hover:border-emerald-300 group-hover:bg-emerald-50 transition-colors">
-                                    {person.name.charAt(0)}
+                                    {getInitials(person.name)}
                                   </div>
                                   <div className="flex items-center space-x-2">
                                     <span className="font-semibold text-slate-900 group-hover:text-emerald-800 transition-colors">
-                                      {person.name}
+                                      {formatFullName(person.name)}
                                     </span>
                                     <span
                                       className={`px-2 py-0.5 text-[10px] font-bold rounded-md uppercase tracking-wider ${

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Clock3, Mail, Phone } from 'lucide-react';
 import { sortTeamMembersForCurrentUser, type TeamMember } from '../../dashboard/team';
+import { formatFullName, getInitials } from '../../dashboard/user-name';
 
 export function TeamCapacityCard({
   occupiedLabel,
@@ -64,9 +65,9 @@ export function TeamMembersTable({
     <div className="team-mobile-list divide-y divide-slate-100 lg:hidden">
       {orderedMembers.map((member) => <article key={member.membershipId} className="space-y-3 p-4">
         <div className="flex min-w-0 items-center gap-3">
-          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">{member.name.trim().charAt(0).toLocaleUpperCase('pt-BR') || '•'}</span>
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-600">{getInitials(member.name)}</span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2"><p className="break-words font-bold text-slate-900">{member.name}</p>{member.membershipId === ownMembershipId && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Você</span>}</div>
+            <div className="flex flex-wrap items-center gap-2"><p className="break-words font-bold text-slate-900">{formatFullName(member.name)}</p>{member.membershipId === ownMembershipId && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Você</span>}</div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">{member.membershipStatusLabel !== 'Ativo' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{member.membershipStatusLabel}</span>}<span className="text-xs text-slate-500">{member.roleLabel}</span></div>
           </div>
           {renderActions(member)}
@@ -83,7 +84,7 @@ export function TeamMembersTable({
         <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr>{['Colaborador', 'E-mail', 'WhatsApp', 'Último uso', 'Ações'].map((heading) => <th key={heading} scope="col" className="border-b border-slate-100 px-4 py-3 first:pl-6 last:pr-6 last:text-right">{heading}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
           {orderedMembers.map((member) => <tr key={member.membershipId} className="group/row transition-colors hover:bg-slate-50/80">
-            <td className="px-4 py-3.5 pl-6"><div className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">{member.name.trim().charAt(0).toLocaleUpperCase('pt-BR') || '•'}</span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-semibold text-slate-900">{member.name}</p>{member.membershipId === ownMembershipId && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Você</span>}</div><div className="mt-1 flex flex-wrap items-center gap-1.5">{member.membershipStatusLabel !== 'Ativo' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{member.membershipStatusLabel}</span>}<span className="text-xs text-slate-500">{member.roleLabel}</span></div></div></div></td>
+            <td className="px-4 py-3.5 pl-6"><div className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-600">{getInitials(member.name)}</span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-semibold text-slate-900">{formatFullName(member.name)}</p>{member.membershipId === ownMembershipId && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Você</span>}</div><div className="mt-1 flex flex-wrap items-center gap-1.5">{member.membershipStatusLabel !== 'Ativo' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{member.membershipStatusLabel}</span>}<span className="text-xs text-slate-500">{member.roleLabel}</span></div></div></div></td>
             <td className="px-3 py-3">{renderEmail(member)}</td>
             <td className="px-3 py-3"><div className="min-w-0">{renderPhone(member)}{member.phoneStatusLabel && member.phoneStatusLabel !== 'Ativo' && <span className="mt-0.5 block px-2 text-xs text-slate-500">{member.phoneStatusLabel}</span>}</div></td>
             <td className="px-3 py-3"><span className="inline-flex items-center gap-1.5 text-sm text-slate-600"><Clock3 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />{renderLastUsage ? renderLastUsage(member) : member.lastUsedLabel || '—'}</span></td>

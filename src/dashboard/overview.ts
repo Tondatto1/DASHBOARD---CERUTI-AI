@@ -1,5 +1,6 @@
 import { ApiError } from "../auth/api";
 import type { DashboardOverviewActiveMember, DashboardPlanCategory, DashboardPlanCategoryMetadata } from "../auth/api";
+import { getInitials } from "./user-name";
 
 export type OverviewErrorState =
   | { kind: "organization-selection" }
@@ -53,7 +54,7 @@ export function activeCollaboratorAvatarSummary(
 ) {
   const visible = members.slice(0, Math.min(limit, activeCollaborators)).map((member) => ({
     membershipId: member.membershipId,
-    initial: member.name.trim().slice(0, 1).toLocaleUpperCase("pt-BR"),
+    initial: getInitials(member.name),
   }));
   return { visible, overflow: Math.max(0, activeCollaborators - visible.length) };
 }

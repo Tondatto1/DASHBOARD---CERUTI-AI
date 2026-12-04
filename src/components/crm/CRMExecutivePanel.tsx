@@ -13,6 +13,7 @@ import {
   type ExecutivePriorityFilter,
 } from "../../dashboard/crm/executive";
 import { formatCrmBrlCompact } from "../../dashboard/crm/money";
+import { formatFullName, formatShortName, getInitials } from "../../dashboard/user-name";
 
 type Row = Record<string, unknown>;
 const money = (value: unknown) => typeof value === "string" && value ? formatCrmBrlCompact(value) || "—" : "—";
@@ -221,9 +222,11 @@ export function CRMExecutivePanel({ metrics, stages, people, records, team, load
           const current = workload.get(id);
           const won = wonByOwner.get(id);
           const name = team.find((member) => member.membershipId === id)?.name;
+          const fullName = name ? formatFullName(name) : "Consultor não disponível";
+          const peers = team.map((member) => member.name);
           return <div key={id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-3 text-xs">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-[10px] font-bold text-emerald-700">{name?.trim().charAt(0).toLocaleUpperCase("pt-BR") ?? "?"}</span>
-            <div className="min-w-0"><p className="truncate font-semibold text-slate-800">{name ?? "Consultor não disponível"}</p><p className="text-[10px] text-slate-500">{workloadError ? "Carteira indisponível" : `${current?.count ?? 0} ${current?.count === 1 ? "oportunidade" : "oportunidades"}`}</p></div>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-[9px] font-bold text-emerald-700">{name ? getInitials(name) : "?"}</span>
+            <div className="min-w-0"><p title={fullName} aria-label={fullName} className="truncate font-semibold text-slate-800">{name ? formatShortName(name, peers) : fullName}</p><p className="text-[10px] text-slate-500">{workloadError ? "Carteira indisponível" : `${current?.count ?? 0} ${current?.count === 1 ? "oportunidade" : "oportunidades"}`}</p></div>
             <div className="text-right tabular-nums"><p className="font-semibold text-slate-800">{workloadError ? "—" : formatCrmBrlCompact(unitsMoney(current?.volume ?? 0n))}</p><p className="text-[10px] font-semibold text-emerald-700">{priorityFilter !== "ALL" ? "Ganhos indisponíveis por prioridade" : money(won?.contractedRevenue) + " ganhos"}</p></div>
           </div>;
         })}{visibleConsultantIds.length === 0 && !workloadError && <p className="py-4 text-xs text-slate-500">Nenhum consultor com oportunidades ou ganhos no período.</p>}</div>

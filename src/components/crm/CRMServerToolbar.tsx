@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, CalendarDays, ChevronDown, Columns3, Download, Flag, LayoutList, Plus, Search, Tag, Tags, Upload, UserRound, Users, X } from "lucide-react";
 import type { TeamMember } from "../../dashboard/team";
+import { formatFullName } from "../../dashboard/user-name";
 import type { CrmCustomer, CrmTag, createCrmClient } from "../../dashboard/crm/api";
 
 type Option = { value: string; label: string };
@@ -9,7 +10,7 @@ const control = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded
 
 export function crmOwnerFilterOptions(isSeller: boolean, membershipId: string, team: TeamMember[]): Option[] {
   if (isSeller) return [{ value: membershipId, label: "Minha carteira" }];
-  return [{ value: "", label: "Toda a equipe" }, { value: membershipId, label: "Minha carteira" }, ...team.filter((member) => member.membershipId !== membershipId).map((member) => ({ value: member.membershipId, label: member.name }))];
+  return [{ value: "", label: "Toda a equipe" }, { value: membershipId, label: "Minha carteira" }, ...team.filter((member) => member.membershipId !== membershipId).map((member) => ({ value: member.membershipId, label: formatFullName(member.name) }))];
 }
 
 function FilterSelect({ label, icon, options, value, onChange, search, onSearch, more, onMore, error }: { label: string; icon: ReactNode; options: Option[]; value: string; onChange: (value: string) => void; search?: string; onSearch?: (value: string) => void; more?: boolean; onMore?: () => void; error?: string }) {

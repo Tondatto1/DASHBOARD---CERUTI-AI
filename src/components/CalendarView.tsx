@@ -610,7 +610,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
             const connection = connections.find((item) => item.provider === preferredProvider) ?? connections[0] ?? null;
             const expanded = expandedMembershipId === member.membershipId;
             const rowAgenda = expanded ? visibleAgenda : null;
-            return <CalendarMemberRow key={member.membershipId} member={member} index={index} connection={connection} connections={connections} currentMembershipId={currentMembershipId} expanded={expanded}
+            return <CalendarMemberRow key={member.membershipId} member={member} peerNames={members.map((item) => item.name)} index={index} connection={connection} connections={connections} currentMembershipId={currentMembershipId} expanded={expanded}
               events={rowAgenda?.events ?? []} eventLoading={rangeError ? false : Boolean(expanded && (!rowAgenda || rowAgenda.loading))} eventError={rangeError ?? rowAgenda?.error ?? null}
               period={period} customFrom={customFrom} customTo={customTo} busy={busyMembershipId === currentMembershipId} syncBlocked={syncBlockedUntil !== null && syncClock < syncBlockedUntil}
               rangeLabel={rangeLabel} navigationDisabled={!calendarRange} todayDisabled={todayDisabled} retryableError={!rangeError} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToToday}

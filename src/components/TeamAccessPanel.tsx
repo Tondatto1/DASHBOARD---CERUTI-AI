@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LoaderCircle, Mail, Pencil, Phone, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
+import { formatFullName } from '../dashboard/user-name';
 
 import {
   addTeamMember,
@@ -358,7 +359,7 @@ export function TeamAccessPanel({ accessToken, organizationId, actorMembershipId
   function inlineEditor(member: TeamMember, kind: 'email' | 'phone', editable: boolean) {
     const isEmail = kind === 'email';
     const label = isEmail ? (member.email ?? 'Sem e-mail cadastrado') : teamPhoneDisplay(member);
-    const accessibleLabel = `${isEmail ? 'Alterar e-mail' : 'Alterar WhatsApp'} de ${member.name}`;
+    const accessibleLabel = `${isEmail ? 'Alterar e-mail' : 'Alterar WhatsApp'} de ${formatFullName(member.name)}`;
     if (!editable) return <span className="min-w-0 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">{label}</span>;
     return (
       <button

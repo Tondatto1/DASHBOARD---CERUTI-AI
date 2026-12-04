@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { CRMDeal, Salesperson } from "../../types";
+import { formatFullName, formatShortName } from "../../dashboard/user-name";
 import { formatBRL } from "../../data/crmData";
 import {
   getDealShareUrl,
@@ -211,8 +212,8 @@ export function CRMShareModal({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">
                   Acompanhamento com Colaborador
                 </span>
-                <span className="text-sm font-bold text-slate-900 block mt-0.5">
-                  {collaborator.name}
+                <span className="text-sm font-bold text-slate-900 block mt-0.5" title={formatFullName(collaborator.name)} aria-label={formatFullName(collaborator.name)}>
+                  {formatShortName(collaborator.name, salespeople.map((person) => person.name))}
                 </span>
                 {collaborator.phone && (
                   <span className="text-xs text-slate-500 font-mono">

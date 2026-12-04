@@ -4,6 +4,7 @@ import { Check, ChevronDown, Clock3, Copy, Image as ImageIcon, LoaderCircle, Mes
 
 import { listConversationMessages } from '../auth/api';
 import { loadConversationImage } from '../dashboard/conversation-image';
+import { formatFullName, getInitials } from '../dashboard/user-name';
 import { dashboardDataCache } from '../dashboard/cache';
 import { dashboardKeys } from '../dashboard/keys';
 import {
@@ -60,10 +61,6 @@ type ConversationHistoryPanelProps = {
   newMessageDateKeys?: string[];
   timelineRef?: RefObject<HTMLDivElement | null>;
 };
-
-function initials(name: string) {
-  return name.trim().slice(0, 1).toLocaleUpperCase('pt-BR') || '?';
-}
 
 function messageTime(value: string) {
   return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
@@ -434,7 +431,7 @@ export function ConversationHistoryPanel({
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100" aria-hidden="true"><MessageCircle className="h-5 w-5" /></span>
           <div className="min-w-0">
-            <h2 id="conversation-history-title" className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">Histórico de conversas de {member.name}</h2>
+            <h2 id="conversation-history-title" className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">Histórico de conversas de {formatFullName(member.name)}</h2>
             <p className="mt-0.5 text-xs font-medium text-slate-500">Mensagens registradas pelo Agent Campo</p>
           </div>
         </div>
@@ -532,7 +529,7 @@ export function ConversationHistoryPanel({
                     {visibleMessages.map((message, visibleIndex) => {
                       const position = virtualRange.start + visibleIndex;
                       return <div key={message.id} data-message-index={position} data-message-id={message.id} className="pb-3 sm:pb-4">
-                        <MessageBubble message={message} name={member.name} searchValue={deferredSearchValue} searchMatch={selectedMatchIds?.has(message.id) ?? false} position={position + 1} total={selectedMessages.length} accessToken={accessToken} organizationId={organizationId} />
+                        <MessageBubble message={message} name={formatFullName(member.name)} searchValue={deferredSearchValue} searchMatch={selectedMatchIds?.has(message.id) ?? false} position={position + 1} total={selectedMessages.length} accessToken={accessToken} organizationId={organizationId} />
                       </div>;
                     })}
                     <div aria-hidden="true" style={{ height: virtualRange.bottom }} />
@@ -559,9 +556,9 @@ export function ConversationHistoryPanel({
 
 function MemberSummary({ member }: { member: TeamMember }) {
   return <div className="flex shrink-0 items-center gap-3 border-b border-slate-100 px-5 py-4 md:py-5">
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">{initials(member.name)}</span>
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">{getInitials(member.name)}</span>
     <div className="min-w-0 flex-1">
-      <p className="truncate text-sm font-bold text-slate-900">{member.name}</p>
+      <p className="truncate text-sm font-bold text-slate-900">{formatFullName(member.name)}</p>
       <p className="truncate text-xs font-medium text-slate-500">{teamPhoneDisplay(member)}</p>
     </div>
   </div>;

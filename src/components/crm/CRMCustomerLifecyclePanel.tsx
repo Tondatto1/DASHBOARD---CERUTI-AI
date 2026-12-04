@@ -6,6 +6,7 @@ import type { CrmCustomer } from "../../dashboard/crm/api";
 import type { createCrmClient } from "../../dashboard/crm/api";
 import { CRMCustomerOwnerCombobox } from "./CRMCustomerOwnerCombobox";
 import { CRMPortal } from "./CRMPortal";
+import { formatFullName } from "../../dashboard/user-name";
 
 type Client = ReturnType<typeof createCrmClient>;
 const button = "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
@@ -39,7 +40,7 @@ export function CRMCustomerDuplicateMatches({ items, onOpenCustomer, ownerName }
     <h3 className="text-sm font-semibold text-slate-800">Encontramos cadastros semelhantes</h3>
     <p className="mt-1 text-xs text-slate-500">Confira os dados antes de decidir. Uma correspondência não confirma que se trata da mesma pessoa ou empresa.</p>
     <ul className="mt-2 space-y-2">{items.map(({ customer: candidate, matchedBy }) => <li key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
-      <div className="min-w-0"><button type="button" className="text-left text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600" onClick={() => onOpenCustomer(candidate.id)}>{candidate.displayName}{candidate.archivedAt && <span className="ml-2 text-xs font-medium text-amber-700">Arquivado</span>}</button>{ownerName?.(candidate.ownerMembershipId) && <p className="mt-0.5 text-xs text-slate-500">Responsável: {ownerName(candidate.ownerMembershipId)}</p>}</div>
+      <div className="min-w-0"><button type="button" className="text-left text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600" onClick={() => onOpenCustomer(candidate.id)}>{candidate.displayName}{candidate.archivedAt && <span className="ml-2 text-xs font-medium text-amber-700">Arquivado</span>}</button>{ownerName?.(candidate.ownerMembershipId) && <p className="mt-0.5 text-xs text-slate-500">Responsável: {formatFullName(ownerName(candidate.ownerMembershipId))}</p>}</div>
       {matchedBy.length > 0 && <span className="text-xs text-slate-500">Dados correspondentes: {matchedBy.map((criterion) => criterionLabels[criterion]).join(", ")}</span>}
     </li>)}</ul>
   </section>;
