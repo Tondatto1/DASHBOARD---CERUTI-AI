@@ -21,7 +21,7 @@ import {
 import { PlansSummaryContent } from '../src/components/PlansView.tsx';
 import { LicenseUsage } from '../src/components/plans/LicenseUsage.tsx';
 import { PeriodSelector } from '../src/components/PeriodSelector.tsx';
-import { safeInvoiceUrl } from '../src/dashboard/billing-links.ts';
+import { sourceOrderInvoiceUrl, safeInvoiceUrl } from '../src/dashboard/billing-links.ts';
 
 const summary: DashboardBillingSummary = {
   orderId: 'order-1', productCode: 'agent_campo', contractedSeats: 3,
@@ -100,7 +100,7 @@ test('maps plan, financial, access, payment and renewal states to customer-facin
   assert.equal(billingAccessModeLabel('DENIED'), 'Acesso indisponível');
   assert.equal(billingPaymentMethodLabel('CREDIT_CARD'), 'Cartão de crédito');
   assert.equal(billingPaymentStatusLabel('received'), 'Recebido');
-  assert.equal(billingRenewalLabel('MANUAL'), 'Pagamento antecipado, sem renovação automática identificada');
+  assert.equal(billingRenewalLabel('MANUAL'), null);
   assert.equal(billingRenewalLabel('UNKNOWN'), 'Condição de renovação indisponível');
 });
 
@@ -334,6 +334,36 @@ test('invoice actions retain safe external links and omit executable URLs', () =
   assert.match(valid, /target="_blank" rel="noopener noreferrer"/u);
   const untrusted = renderToStaticMarkup(createElement(PlansSummaryContent, { state: { kind: 'ready', summary: { ...summary, invoiceUrl: 'https://billing.example/invoice/1' } } }));
   assert.doesNotMatch(untrusted, /billing\.example/u);
+});
+
+test('Ver fatura exclusively uses the active contract source-order invoice, ignoring payment history', () => {
+  const withExpansionInvoice: DashboardBillingSummary = {
+    ...summary,
+    invoiceUrl: 'https://asaas.com/i/source-order',
+    payment: {
+      ...summary.payment,
+      latestPayment: { id: 'expansion-payment', status: 'received', type: 'initial', amount: '74.00', paymentMethod: 'PIX', dueOn: null, paidAt: null, paidOn: null, invoiceUrl: 'https://asaas.com/i/seat-expansion' },
+      payments: { state: 'KNOWN', value: [
+        { id: 'expansion-payment', status: 'received', type: 'initial', amount: '74.00', paymentMethod: 'PIX', dueDate: null, paidAt: null, invoiceUrl: 'https://asaas.com/i/seat-expansion' },
+        { id: 'initial-payment', status: 'received', type: 'initial', amount: '444.00', paymentMethod: 'PIX', dueDate: null, paidAt: null, invoiceUrl: 'https://asaas.com/i/initial-payment' },
+      ] },
+      nextCharge: { state: 'KNOWN', value: { amount: '37.00', dueOn: '2027-01-01', status: 'pending', invoiceUrl: 'https://asaas.com/i/next-charge' } },
+    },
+  };
+  assert.equal(sourceOrderInvoiceUrl(withExpansionInvoice), 'https://asaas.com/i/source-order');
+  const html = renderToStaticMarkup(createElement(PlansSummaryContent, { state: { kind: 'ready', summary: withExpansionInvoice } }));
+  assert.match(html, /href="https:\/\/asaas\.com\/i\/source-order"/u);
+  assert.doesNotMatch(html, /https:\/\/asaas\.com\/i\/(?:seat-expansion|initial-payment|next-charge)/u);
+  const noSourceOrderInvoice = { ...withExpansionInvoice, invoiceUrl: null };
+  assert.equal(sourceOrderInvoiceUrl(noSourceOrderInvoice), null);
+  assert.equal(sourceOrderInvoiceUrl({ ...withExpansionInvoice, contract: { ...withExpansionInvoice.contract, sourceOrderId: null } }), null);
+});
+
+test('manual renewal and license-support copy are omitted from the customer-facing plan summary', () => {
+  const html = renderToStaticMarkup(createElement(PlansSummaryContent, { state: { kind: 'ready', summary } }));
+  assert.doesNotMatch(html, /Pagamento antecipado, sem renovação automática identificada/u);
+  assert.doesNotMatch(html, /Para adicionar ou reduzir licenças, fale com a equipe Ceruti/u);
+  assert.doesNotMatch(html, /Alterações dependem de confirmação contratual/u);
 });
 
 test('current and available plan cards stay horizontally grouped on desktop and stack on mobile', () => {
