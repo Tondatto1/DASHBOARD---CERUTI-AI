@@ -52,7 +52,7 @@ function stateHeading(state: AdditionalLicensePurchaseState) {
     case 'payment_pending': return 'Pagamento pendente';
     case 'payment_unknown': return 'Confirmação do pagamento em andamento';
     case 'payment_failed': return 'Pagamento não aprovado';
-    case 'expansion_processing': return 'Expansão em processamento';
+    case 'expansion_processing': return 'Preparando o pagamento';
     case 'applied': return 'Licenças adicionadas';
     case 'refund_pending': return 'Pagamento em análise de estorno';
     case 'refunded': return 'Pagamento estornado';
@@ -73,7 +73,7 @@ function stateMessage(state: AdditionalLicensePurchaseState) {
     case 'payment_pending': return 'Estamos aguardando a confirmação. As licenças só ficam disponíveis após a aplicação do pagamento.';
     case 'payment_unknown': return 'O resultado da cobrança ainda está sendo reconciliado. Estamos consultando a mesma operação; não pague novamente.';
     case 'payment_failed': return 'O pagamento não foi confirmado. As licenças não foram adicionadas.';
-    case 'expansion_processing': return 'Estamos aplicando as novas licenças ao contrato.';
+    case 'expansion_processing': return 'A cobrança está sendo iniciada. Ainda não há confirmação de pagamento; aguarde e atualize a situação.';
     case 'applied': return 'Suas novas licenças estão disponíveis! Você já pode adicionar novos colaboradores à sua equipe.';
     case 'refund_pending': return 'O pagamento precisa de análise. A capacidade não será reduzida automaticamente.';
     case 'refunded': return 'O pagamento foi estornado. A equipe existente será preservada.';
@@ -112,12 +112,12 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
   const hasValidExpiry = Number.isFinite(expiry);
   const pixExpired = hasValidExpiry && expiry <= Date.now();
   const canCopy = stateKind === 'payment_pending' && !!pix?.payload && hasValidExpiry && !pixExpired;
-  const title = stateKind === 'payment_pending' ? 'Pague com PIX' : stateKind === 'payment_unknown' ? 'Confirmação do PIX em andamento' : 'Aplicando suas licenças';
+  const title = stateKind === 'payment_pending' ? 'Pague com PIX' : stateKind === 'payment_unknown' ? 'Confirmação do PIX em andamento' : 'Preparando o pagamento';
   const subtitle = stateKind === 'payment_pending'
     ? 'Escaneie o QR Code ou copie o código PIX para concluir a contratação.'
     : stateKind === 'payment_unknown'
       ? 'Estamos verificando esta cobrança. Não faça um novo pagamento; atualize a situação da mesma expansão.'
-      : 'O pagamento foi recebido. Aguarde enquanto a capacidade é atualizada.';
+      : 'A cobrança está sendo iniciada. Aguarde a confirmação antes de tentar pagar novamente.';
   const amount = formatBillingMoney(expansion.additionalAmount, currency);
 
   const copyPixCode = async () => {
@@ -145,7 +145,7 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
         {canCopy && pix?.payload && <label className="mt-3 grid w-full gap-1.5 text-left text-[13px] font-semibold text-slate-600">Código PIX<input readOnly value={pix.payload} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal text-slate-700" /></label>}
         {copyFeedback && <p role="status" aria-live="polite" className={`mt-2 text-sm ${copyFeedback === 'Código PIX copiado.' ? 'text-emerald-800' : 'text-rose-700'}`}>{copyFeedback}</p>}
         {pix && <p className="mt-3 text-sm text-slate-600">Validade do PIX: <span className="font-semibold tabular-nums">{formatBillingInstant(pix.expiresAt) ?? 'Não informada'}</span></p>}
-        <p role="status" aria-live="polite" className={`mt-4 flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${stateKind === 'payment_pending' ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}><span className={`h-2.5 w-2.5 rounded-full ${stateKind === 'payment_pending' ? 'bg-amber-500' : 'bg-emerald-600'}`} aria-hidden="true" />{stateKind === 'payment_pending' ? 'Aguardando confirmação do pagamento' : stateKind === 'payment_unknown' ? 'Resultado em verificação; não pague novamente' : 'Pagamento confirmado; expansão em processamento'}</p>
+        <p role="status" aria-live="polite" className="mt-4 flex items-center gap-2 rounded-full bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />{stateKind === 'payment_pending' ? 'Aguardando confirmação do pagamento' : stateKind === 'payment_unknown' ? 'Resultado em verificação; não pague novamente' : 'Aguardando a criação da cobrança'}</p>
         <p className="mt-3 text-xs text-slate-500">Fechar esta janela não cancela a cobrança. Você pode reabrir e consultar o status.</p>
         {statusError && <p role="alert" className="mt-3 text-sm text-amber-900">{statusError}</p>}
       </section>

@@ -88,7 +88,7 @@ test('each quote and payment outcome has a distinct presentation and only applie
     [{ kind: 'payment_pending', expansion: { ...expansionFixture, status: 'PAYMENT_PENDING' } }, 'Pagamento pendente'],
     [{ kind: 'payment_unknown', expansion: { ...expansionFixture, status: 'PAYMENT_UNKNOWN' } }, 'Confirmação do pagamento em andamento'],
     [{ kind: 'payment_failed', expansion: { ...expansionFixture, status: 'PAYMENT_FAILED' } }, 'Pagamento não aprovado'],
-    [{ kind: 'expansion_processing', expansion: { ...expansionFixture, status: 'CHECKOUT_PENDING' } }, 'Expansão em processamento'],
+    [{ kind: 'expansion_processing', expansion: { ...expansionFixture, status: 'CHECKOUT_PENDING' } }, 'Preparando o pagamento'],
     [{ kind: 'refund_pending', expansion: { ...expansionFixture, status: 'REFUND_PENDING' } }, 'Pagamento em análise de estorno'],
     [{ kind: 'refunded', expansion: { ...expansionFixture, status: 'REFUNDED' } }, 'Pagamento estornado'],
     [{ kind: 'chargeback', expansion: { ...expansionFixture, status: 'CHARGEBACK' } }, 'Pagamento contestado'],
@@ -121,6 +121,20 @@ test('pending PIX replaces the quote layout with a focused payment screen and us
   assert.match(html, /07\/12\/2027/u);
   assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão|Forma de pagamento|Vencimento original/u);
   assert.doesNotMatch(html, /Cancelar pedido/u);
+});
+
+test('checkout creation states never claim that payment was received or confirmed', () => {
+  for (const status of ['CHECKOUT_PENDING', 'PAYMENT_CREATING'] as const) {
+    const html = render({ kind: 'expansion_processing', expansion: {
+      ...expansionFixture,
+      status,
+      paymentMethod: 'PIX',
+      pix: { payload: '000201-pix', encodedImage: 'data:image/png;base64,cGl4', expiresAt: '2027-12-07T23:59:00.000Z' },
+    } });
+    assert.match(html, /Preparando o pagamento/u);
+    assert.match(html, /Aguardando a criação da cobrança/u);
+    assert.doesNotMatch(html, /pagamento foi recebido|Pagamento confirmado/u);
+  }
 });
 
 test('expired PIX QR is not offered for payment and uncertain status does not invite a second payment', () => {
