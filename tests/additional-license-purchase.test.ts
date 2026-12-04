@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
 import {
   createSubmissionGuard,
+  changeSeatExpansionQuantity,
   getSeatExpansionIdempotencyKey,
   invalidateAfterAdditionalLicenseExpansionApplied,
   isSeatExpansionFeatureEnabled,
@@ -15,6 +17,7 @@ import { AdditionalLicensePurchaseContent } from '../src/components/AdditionalLi
 import { additionalLicenseExpansionInvalidationKeys } from '../src/dashboard/additional-license-purchase.ts';
 import { ApiError } from '../src/auth/api.ts';
 import { subscribeDashboardInvalidation } from '../src/dashboard/events.ts';
+import { createLocalApiProxy } from '../src/config/apiProxy.ts';
 
 const expansionFixture = {
   id: '9cbb34bd-1c35-4781-baa9-7062eba443a0', organizationId: 'org-a', contractId: 'contract-a',
@@ -36,16 +39,17 @@ const quote: AdditionalLicenseQuote = {
 
 const quoteState: AdditionalLicensePurchaseState = { kind: 'quote_valid', quote };
 
-function render(state: AdditionalLicensePurchaseState) {
+function render(state: AdditionalLicensePurchaseState, allowedPaymentMethods?: Array<'PIX' | 'CREDIT_CARD'>) {
   return renderToStaticMarkup(createElement(AdditionalLicensePurchaseContent, {
     state,
     canRequestQuote: false,
+    allowedPaymentMethods,
   }));
 }
 
 test('dialog presents authoritative quote values, capacity, remaining term, due date, and authorized methods', () => {
-  const html = render(quoteState);
-  for (const value of ['Plano atual', 'Semestral', '5 vagas atuais', 'Capacidade após expansão', '2', '7', '90 de 213 dias', 'R$ 47,00', 'R$ 188,31', 'R$ 94,00', 'Vencimento contratual', 'PIX', 'Cartão de crédito']) {
+  const html = render(quoteState, ['PIX', 'CREDIT_CARD']);
+  for (const value of ['Plano atual', 'Semestral', 'Contratadas', '5', 'Após expansão', '7', '90 de 213 dias', 'R$ 47,00', 'R$ 188,31', 'R$ 94,00', 'Vencimento contratual', 'PIX', 'Cartão de crédito']) {
     assert.ok(html.includes(value), `expected quote field: ${value}`);
   }
   assert.match(html, /Cotação válida/u);
@@ -53,15 +57,30 @@ test('dialog presents authoritative quote values, capacity, remaining term, due 
 
 test('quote selection has no fabricated financial outcome', () => {
   const html = render({ kind: 'quote_unavailable', quantity: 1 });
-  assert.match(html, /Solicite uma cotação para ampliar a equipe/u);
-  assert.match(html, /Solicitar cotação/u);
+  assert.match(html, /Calcule o valor da expansão/u);
+  assert.match(html, /Calcular valor da expansão/u);
+  assert.match(html, /não gera cobrança/u);
   assert.match(html, /disabled=""/u);
+  assert.doesNotMatch(html, /Billing API/u);
   assert.doesNotMatch(html, /Pagamento aprovado|licenças estão disponíveis/u);
+});
+
+test('expansion dialog uses a responsive two-column purchase layout with a sticky financial summary', () => {
+  const html = render(quoteState, ['PIX']);
+  const dialog = readFileSync(new URL('../src/components/AdditionalLicensePurchaseDialog.tsx', import.meta.url), 'utf8');
+  assert.match(html, /lg:grid-cols-\[minmax\(0,1\.5fr\)_minmax\(20rem,1fr\)\]/u);
+  assert.match(html, /lg:sticky/u);
+  assert.match(html, /text-\[1\.75rem\]/u);
+  assert.match(html, /text-\[2\.125rem\]/u);
+  assert.match(html, /proporcional ao período restante/u);
+  assert.match(html, /p-6/u);
+  assert.doesNotMatch(html, /rounded-xl bg-white\/80/u);
+  assert.match(dialog, /initialFocusId="additional-license-close"/u);
 });
 
 test('each quote and payment outcome has a distinct presentation and only applied expansion shows success', () => {
   const states: Array<[AdditionalLicensePurchaseState, string]> = [
-    [{ kind: 'quote_loading', quantity: 2 }, 'Calculando cotação'],
+    [{ kind: 'quote_loading', quantity: 2 }, 'Calculando o valor da expansão'],
     [quoteState, 'Cotação válida'],
     [{ kind: 'quote_expired', quote }, 'Cotação expirada'],
     [{ kind: 'confirmation', quote, selectedPaymentMethod: 'PIX' }, 'Confirme a contratação'],
@@ -87,6 +106,20 @@ test('quantity control has accessible increment and decrement actions', () => {
   assert.match(html, /aria-label="Diminuir licenças adicionais"/u);
   assert.match(html, /aria-label="Aumentar licenças adicionais"/u);
   assert.match(html, /name="additional-license-count"[^>]*value="3"/u);
+
+  const quoteAction = render(quoteState, ['PIX']).match(/<button type="button" aria-label="Aumentar licenças adicionais"[^>]*>/u)?.[0];
+  assert.ok(quoteAction);
+  assert.doesNotMatch(quoteAction, /disabled=/u);
+  const pendingAction = render({ kind: 'payment_unknown', expansion: { ...expansionFixture, status: 'PAYMENT_UNKNOWN' } })
+    .match(/<button type="button" aria-label="Aumentar licenças adicionais"[^>]*>/u)?.[0];
+  assert.ok(pendingAction);
+  assert.match(pendingAction, /disabled=""/u);
+});
+
+test('quote presentation does not guess payment methods when none are authorized', () => {
+  const html = render(quoteState);
+  assert.match(html, /Nenhuma forma de pagamento está disponível/u);
+  assert.doesNotMatch(html, />PIX<|>Cartão de crédito</u);
 });
 
 test('confirmed expansion invalidation keys stay scoped to the selected organization', () => {
@@ -137,10 +170,27 @@ test('API record parser accepts the implemented contract and fails closed on mal
   assert.throws(() => parseSeatExpansionRecord({ ...expansionFixture, additionalAmount: 222.61 }), (error) => error instanceof ApiError && error.code === 'INVALID_API_RESPONSE');
 });
 
-test('expansion launch flag only enables in explicitly configured staging', () => {
-  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'staging', VITE_BILLING_SEAT_EXPANSION_ENABLED: 'true' }), true);
-  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'production', VITE_BILLING_SEAT_EXPANSION_ENABLED: 'true' }), false);
-  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'staging' }), false);
+test('expansion defaults to enabled in production and staging and can be explicitly disabled', () => {
+  assert.equal(isSeatExpansionFeatureEnabled({}), true);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'production' }), true);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'staging' }), true);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_BILLING_SEAT_EXPANSION_ENABLED: 'false' }), false);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'staging', VITE_BILLING_SEAT_EXPANSION_ENABLED: 'false' }), false);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_DEPLOY_ENV: 'preview' }), false);
+  assert.equal(isSeatExpansionFeatureEnabled({ VITE_BILLING_SEAT_EXPANSION_ENABLED: 'yes' }), false);
+});
+
+test('changing quantity discards prior quotes and keeps the API seat limit and pending-payment protection', () => {
+  assert.deepEqual(changeSeatExpansionQuantity(quoteState, 3, 495), { kind: 'quote_unavailable', quantity: 3 });
+  assert.deepEqual(changeSeatExpansionQuantity({ kind: 'quote_expired', quote }, 2, 495), { kind: 'quote_unavailable', quantity: 2 });
+  assert.equal(changeSeatExpansionQuantity(quoteState, 496, 495), null);
+  assert.equal(changeSeatExpansionQuantity(quoteState, 1.5, 495), null);
+  assert.equal(changeSeatExpansionQuantity({ kind: 'payment_unknown', expansion: { ...expansionFixture, status: 'PAYMENT_UNKNOWN' } }, 3, 495), null);
+});
+
+test('deploy environment does not select or rewrite the API proxy target', () => {
+  assert.equal(createLocalApiProxy({ VITE_DEPLOY_ENV: 'production' }).target, 'http://127.0.0.1:3101');
+  assert.equal(createLocalApiProxy({ VITE_DEPLOY_ENV: 'staging', VITE_API_PROXY_TARGET: 'https://staging-api.ceruti.ia.br' }).target, 'https://staging-api.ceruti.ia.br');
 });
 
 test('only APPLIED maps to success and each reversal/review state remains explicit', async () => {

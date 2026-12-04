@@ -21,7 +21,14 @@ export function parseSeatExpansionRecord(value: unknown) {
 }
 
 export function isSeatExpansionFeatureEnabled(env: Record<string, string | undefined>) {
-  return env.VITE_DEPLOY_ENV === 'staging' && env.VITE_BILLING_SEAT_EXPANSION_ENABLED === 'true';
+  const deployEnvironment = env.VITE_DEPLOY_ENV === undefined
+    ? 'production'
+    : env.VITE_DEPLOY_ENV.trim().toLowerCase();
+  const featureEnabled = env.VITE_BILLING_SEAT_EXPANSION_ENABLED === undefined
+    ? true
+    : env.VITE_BILLING_SEAT_EXPANSION_ENABLED.trim().toLowerCase() === 'true';
+
+  return (deployEnvironment === 'production' || deployEnvironment === 'staging') && featureEnabled;
 }
 
 export function seatExpansionErrorMessage(code: string | undefined, statusCode?: number, phase: 'quote' | 'checkout' | 'status' = 'checkout') {
@@ -101,6 +108,20 @@ export function stateForSeatExpansion(expansion: DashboardSeatExpansion, now = D
   if (terminalKind) return { kind: terminalKind, expansion };
   if (expansion.status === 'EXPIRED' || Date.parse(expansion.quoteValidUntil) <= now) return { kind: 'quote_expired', quote };
   return { kind: 'quote_valid', quote };
+}
+
+export function canEditSeatExpansionQuantity(state: AdditionalLicensePurchaseState) {
+  return state.kind === 'quote_unavailable'
+    || state.kind === 'quote_valid'
+    || state.kind === 'quote_expired'
+    || state.kind === 'payment_failed'
+    || (state.kind === 'communication_error' && !state.quote && !state.expansion);
+}
+
+/** A quantity change invalidates any quote without touching pending or uncertain payments. */
+export function changeSeatExpansionQuantity(state: AdditionalLicensePurchaseState, quantity: number, maximum: number) {
+  if (!canEditSeatExpansionQuantity(state) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > maximum) return null;
+  return { kind: 'quote_unavailable', quantity } as const;
 }
 
 export function createSubmissionGuard() {

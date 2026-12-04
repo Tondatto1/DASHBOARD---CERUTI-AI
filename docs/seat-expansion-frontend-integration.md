@@ -36,11 +36,14 @@ Mensagens específicas cobrem os códigos observados no caso de uso/repositório
 
 ## Habilitação
 
-O padrão é desativado. Para homologação, configure **somente no ambiente de staging** antes do build:
+O padrão da expansão é habilitado em `production` e `staging`; não é necessário definir variáveis para disponibilizar a funcionalidade. `VITE_DEPLOY_ENV` serve apenas para validar se a expansão está sendo usada em um ambiente suportado. Se não estiver definido, o valor considerado é `production`. Ambiente desconhecido ou valor inválido para a flag desativa a funcionalidade com segurança.
+
+Para desativar emergencialmente antes do build, defina:
 
 ```text
-VITE_DEPLOY_ENV=staging
-VITE_BILLING_SEAT_EXPANSION_ENABLED=true
+VITE_BILLING_SEAT_EXPANSION_ENABLED=false
 ```
 
-O checkout por cartão exige a flag adicional `VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED=true`. Essa flag deve permanecer ausente até a revisão de segurança e conformidade do checkout transparente. O formulário mantém PAN/CCV somente em estado transitório de componente, sem persistência ou logging; a API, porém, recebe esses dados diretamente. A implementação frontend não comprova conformidade PCI nem substitui auditoria operacional do ambiente/Asaas. Não habilitar em produção antes de homologação financeira e aprovação dessa revisão.
+`VITE_DEPLOY_ENV` não determina a URL da API. A seleção da API de staging ou produção continua sendo feita pela configuração de deploy existente; `VITE_API_PROXY_TARGET` segue reservado ao proxy local. Não derive uma URL de API de `VITE_DEPLOY_ENV`.
+
+O checkout por cartão continua exigindo a flag independente `VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED=true`. Não habilitar essa opção sem revisão de segurança e conformidade do checkout transparente. O formulário mantém PAN/CCV somente em estado transitório de componente, sem persistência ou logging; a API, porém, recebe esses dados diretamente. A implementação frontend não comprova conformidade PCI nem substitui auditoria operacional do ambiente/Asaas.

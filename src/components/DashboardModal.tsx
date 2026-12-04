@@ -5,12 +5,13 @@ import { motion, useReducedMotion } from 'motion/react';
 type DashboardModalProps = {
   titleId: string;
   dialogId?: string;
+  initialFocusId?: string;
   onClose(): void;
   children: ReactNode;
-  variant?: 'default' | 'wide';
+  variant?: 'default' | 'wide' | 'purchase';
 };
 
-export function DashboardModal({ titleId, dialogId, onClose, children, variant = 'default' }: DashboardModalProps) {
+export function DashboardModal({ titleId, dialogId, initialFocusId, onClose, children, variant = 'default' }: DashboardModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const reduceMotion = useReducedMotion();
@@ -20,9 +21,10 @@ export function DashboardModal({ titleId, dialogId, onClose, children, variant =
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const focusFirst = () => {
+      const preferred = initialFocusId ? document.getElementById(initialFocusId) : null;
       const field = dialogRef.current?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
       const first = field ?? dialogRef.current?.querySelector<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
-      (first ?? dialogRef.current)?.focus();
+      ((preferred && dialogRef.current?.contains(preferred) ? preferred : null) ?? first ?? dialogRef.current)?.focus();
     };
     const containTabFocus = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !dialogRef.current) return;
@@ -44,10 +46,10 @@ export function DashboardModal({ titleId, dialogId, onClose, children, variant =
       document.body.style.overflow = previousOverflow;
       openerRef.current?.focus();
     };
-  }, []);
+  }, [initialFocusId]);
 
   return createPortal(
-      <motion.div className={`fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center overflow-y-auto ${variant === 'wide' ? 'p-2 sm:p-4' : 'p-4'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      <motion.div className={`fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center overflow-y-auto ${variant !== 'default' ? 'p-2 sm:p-4' : 'p-4'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         <button type="button" className="absolute inset-0 cursor-default bg-slate-950/45 backdrop-blur-sm" aria-label="Fechar modal" onClick={onClose} />
         <motion.div
           ref={dialogRef}
@@ -65,7 +67,9 @@ export function DashboardModal({ titleId, dialogId, onClose, children, variant =
           transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
           className={`relative z-10 border border-slate-100 bg-white shadow-2xl outline-none ${variant === 'wide'
             ? 'h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none overflow-hidden rounded-2xl p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:rounded-3xl md:h-[90dvh] md:w-[92vw] md:rounded-3xl min-[1200px]:h-[84dvh] min-[1200px]:max-h-[860px] min-[1200px]:w-[78vw] min-[1200px]:max-w-[1280px]'
-            : 'max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] overflow-y-auto rounded-3xl p-6 sm:p-8'}`}
+            : variant === 'purchase'
+              ? 'h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none overflow-hidden rounded-2xl p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:rounded-3xl md:h-[90dvh] md:w-[94vw] md:max-w-[1200px] min-[1200px]:h-[84dvh] min-[1200px]:max-h-[860px]'
+              : 'max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] overflow-y-auto rounded-3xl p-6 sm:p-8'}`}
         >{children}</motion.div>
       </motion.div>,
     document.body,
