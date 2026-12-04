@@ -1,0 +1,113 @@
+import { dashboardSeatExpansion, type DashboardSeatExpansion, type DashboardSeatExpansionStatus } from '../auth/api';
+import { invalidateDashboardQueries } from './events';
+import { dashboardKeys } from './keys';
+
+export type AdditionalLicenseQuote = Pick<DashboardSeatExpansion,
+  'id' | 'organizationId' | 'plan' | 'currentSeats' | 'additionalSeats' | 'seatsAfterPayment' | 'unitMonthlyPrice'
+  | 'remainingDays' | 'periodDays' | 'additionalAmount' | 'additionalMonthlyEquivalent' | 'dueOn' | 'quoteValidUntil' | 'status'>;
+
+export type AdditionalLicensePurchaseState =
+  | { kind: 'quote_unavailable'; quantity: number }
+  | { kind: 'quote_loading'; quantity: number }
+  | { kind: 'quote_valid'; quote: AdditionalLicenseQuote }
+  | { kind: 'quote_expired'; quote: AdditionalLicenseQuote }
+  | { kind: 'confirmation'; quote: AdditionalLicenseQuote; selectedPaymentMethod: 'PIX' | 'CREDIT_CARD' }
+  | { kind: 'checkout_loading'; quote: AdditionalLicenseQuote }
+  | { kind: 'payment_pending' | 'payment_unknown' | 'payment_failed' | 'expansion_processing' | 'applied' | 'refund_pending' | 'refunded' | 'chargeback' | 'capacity_review_required'; expansion: DashboardSeatExpansion }
+  | { kind: 'communication_error'; quantity: number; message: string; quote?: AdditionalLicenseQuote; expansion?: DashboardSeatExpansion };
+
+export function parseSeatExpansionRecord(value: unknown) {
+  return dashboardSeatExpansion(value);
+}
+
+export function isSeatExpansionFeatureEnabled(env: Record<string, string | undefined>) {
+  return env.VITE_DEPLOY_ENV === 'staging' && env.VITE_BILLING_SEAT_EXPANSION_ENABLED === 'true';
+}
+
+export function seatExpansionErrorMessage(code: string | undefined, statusCode?: number, phase: 'quote' | 'checkout' | 'status' = 'checkout') {
+  const messages: Record<string, string> = {
+    INVALID_ADDITIONAL_SEAT_COUNT: 'A quantidade deve ser um número inteiro válido e respeitar o limite total de 500 licenças.',
+    SEAT_EXPANSION_CONTRACT_NOT_ELIGIBLE: 'Este contrato não está ativo ou não possui período pago restante para expansão.',
+    SEAT_EXPANSION_CAPACITY_REVIEW_REQUIRED: 'A capacidade atual precisa ser reconciliada antes de contratar novas licenças.',
+    SEAT_EXPANSION_PRICE_REVIEW_REQUIRED: 'O preço original deste contrato precisa de validação financeira antes da cotação.',
+    SEAT_EXPANSION_AMOUNT_BELOW_MINIMUM: 'O valor proporcional ficou abaixo do mínimo de cobrança. Fale com a equipe Ceruti.',
+    SEAT_EXPANSION_QUOTE_NOT_FOUND: 'A cotação não foi encontrada nesta organização. Solicite uma nova cotação.',
+    SEAT_EXPANSION_QUOTE_UNAVAILABLE: 'Esta cotação já foi utilizada ou não está mais disponível. Solicite outra cotação.',
+    SEAT_EXPANSION_QUOTE_EXPIRED: 'A cotação expirou. Solicite uma nova cotação antes de continuar.',
+    SEAT_EXPANSION_CONTRACT_CHANGED: 'O contrato mudou depois da cotação. Atualize a cotação antes de continuar.',
+    SEAT_EXPANSION_PAYMENT_OUTCOME_UNCERTAIN: 'O resultado do pagamento ainda é incerto. Consulte o status desta mesma expansão; não pague novamente.',
+    SEAT_EXPANSION_CHECKOUT_IN_PROGRESS: 'Este pagamento já está sendo processado. Consulte o status desta mesma expansão.',
+    SEAT_EXPANSION_PAYMENT_CONFLICT: 'Já existe outro pagamento associado a esta expansão. Fale com a equipe Ceruti antes de tentar novamente.',
+    SEAT_EXPANSION_NOT_FOUND: 'Não foi possível localizar esta expansão nesta organização. Fale com a equipe Ceruti antes de iniciar outra cobrança.',
+    PAYMENT_METHOD_NOT_AVAILABLE: 'Este meio de pagamento não está disponível para a expansão. Atualize a cotação e escolha outro.',
+    CREDIT_CARD_DATA_REQUIRED: 'Confira os dados obrigatórios do cartão e do titular.',
+    IDEMPOTENCY_KEY_REQUIRED: 'Não foi possível validar a identificação desta tentativa. Atualize o status antes de continuar.',
+    IDEMPOTENCY_CONFLICT: 'Esta tentativa já está vinculada a outra operação. Não inicie uma nova cobrança.',
+    ASAAS_CUSTOMER_DOCUMENT_REQUIRED: 'Os dados de cobrança da organização precisam ser atualizados pela equipe Ceruti.',
+    INTERNAL_ERROR: 'O serviço financeiro não conseguiu concluir a operação. Consulte o status antes de tentar novamente.',
+  };
+  if (statusCode === 401 || statusCode === 403) return 'Sua autorização mudou ou expirou. Atualize a sessão; nenhuma nova cobrança deve ser iniciada sem confirmar o status.';
+  if (statusCode === 404 && phase === 'status') return 'Esta expansão não foi encontrada para a organização selecionada. Fale com a equipe Ceruti antes de iniciar outra cobrança.';
+  if (code && messages[code]) return messages[code];
+  if (phase === 'quote') return 'Não foi possível obter a cotação. Nenhuma cobrança foi iniciada; tente novamente mais tarde.';
+  if (phase === 'status') return 'Não foi possível atualizar o status. A operação continua vinculada à mesma expansão; não inicie outro pagamento.';
+  return 'Não foi possível iniciar o pagamento. Confira o status desta tentativa antes de continuar.';
+}
+
+export function additionalLicenseExpansionInvalidationKeys(organizationId: string): readonly (readonly unknown[])[] {
+  const id = organizationId.trim();
+  if (!id) return [];
+  return [
+    ['dashboard', id, 'billing'],
+    dashboardKeys.capacity(id),
+    dashboardKeys.teamCapacity(id),
+    dashboardKeys.team(id),
+    dashboardKeys.overview(id),
+    dashboardKeys.monitoring(id),
+  ];
+}
+
+/** Apply only after the status endpoint confirms APPLIED. */
+export function invalidateAfterAdditionalLicenseExpansionApplied(organizationId: string) {
+  if (!organizationId.trim()) return;
+  invalidateDashboardQueries(organizationId, ['overview', 'team', 'monitoring', 'billing'], 'CAPACITY_CHANGED');
+}
+
+export function getSeatExpansionIdempotencyKey(
+  current: { signature: string; key: string } | null,
+  organizationId: string,
+  quoteId: string,
+  paymentMethod: 'PIX' | 'CREDIT_CARD',
+  createKey: () => string = () => `seat-expansion-${crypto.randomUUID()}`,
+) {
+  const signature = `${organizationId}:${quoteId}:${paymentMethod}`;
+  return current?.signature === signature ? current : { signature, key: createKey() };
+}
+
+export function stateForSeatExpansion(expansion: DashboardSeatExpansion, now = Date.now()): AdditionalLicensePurchaseState {
+  const quote: AdditionalLicenseQuote = {
+    id: expansion.id, organizationId: expansion.organizationId, plan: expansion.plan,
+    currentSeats: expansion.currentSeats, additionalSeats: expansion.additionalSeats, seatsAfterPayment: expansion.seatsAfterPayment,
+    unitMonthlyPrice: expansion.unitMonthlyPrice, remainingDays: expansion.remainingDays, periodDays: expansion.periodDays,
+    additionalAmount: expansion.additionalAmount, additionalMonthlyEquivalent: expansion.additionalMonthlyEquivalent,
+    dueOn: expansion.dueOn, quoteValidUntil: expansion.quoteValidUntil, status: expansion.status,
+  };
+  const kindByStatus: Partial<Record<DashboardSeatExpansionStatus, Extract<AdditionalLicensePurchaseState, { expansion: DashboardSeatExpansion }>['kind']>> = {
+    CHECKOUT_PENDING: 'expansion_processing', PAYMENT_CREATING: 'expansion_processing', PAYMENT_PENDING: 'payment_pending',
+    PAYMENT_UNKNOWN: 'payment_unknown', PAYMENT_FAILED: 'payment_failed', APPLIED: 'applied', REFUND_PENDING: 'refund_pending',
+    REFUNDED: 'refunded', CHARGEBACK: 'chargeback', CAPACITY_REVIEW_REQUIRED: 'capacity_review_required',
+  };
+  const terminalKind = kindByStatus[expansion.status];
+  if (terminalKind) return { kind: terminalKind, expansion };
+  if (expansion.status === 'EXPIRED' || Date.parse(expansion.quoteValidUntil) <= now) return { kind: 'quote_expired', quote };
+  return { kind: 'quote_valid', quote };
+}
+
+export function createSubmissionGuard() {
+  let pending = false;
+  return async function runOnce<T>(operation: () => Promise<T>): Promise<T | null> {
+    if (pending) return null;
+    pending = true;
+    try { return await operation(); } finally { pending = false; }
+  };
+}
