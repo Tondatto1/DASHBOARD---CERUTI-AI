@@ -7,11 +7,12 @@ interface LicenseUsageProps {
   available: number | null;
   capacityStatus: "CONSISTENT" | "OVER_CAPACITY" | "ITEM_QUANTITY_MISMATCH" | "UNKNOWN";
   onManageTeam?: () => void;
+  canPurchaseLicenses?: boolean;
   onAddLicenses?: () => void;
   compact?: boolean;
 }
 
-export function LicenseUsage({ contracted, occupied, available, capacityStatus, onManageTeam, onAddLicenses, compact = false }: LicenseUsageProps) {
+export function LicenseUsage({ contracted, occupied, available, capacityStatus, onManageTeam, canPurchaseLicenses = false, onAddLicenses, compact = false }: LicenseUsageProps) {
   const reduceMotion = useReducedMotion();
   const percentage = contracted !== null && contracted > 0 && occupied !== null
     ? Math.round((occupied / contracted) * 100)
@@ -26,7 +27,7 @@ export function LicenseUsage({ contracted, occupied, available, capacityStatus, 
         <div><p className="text-sm font-bold text-slate-900">Licenças da equipe</p><p className="mt-0.5 text-xs text-slate-500">Capacidade atual da organização</p></div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-1">
-        {onAddLicenses && <button type="button" onClick={onAddLicenses} className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Adicionar licenças</button>}
+        {canPurchaseLicenses && <button type="button" onClick={onAddLicenses} disabled={!onAddLicenses} title={!onAddLicenses ? "A ampliação de licenças ainda não está habilitada neste ambiente." : undefined} className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:cursor-not-allowed disabled:opacity-55">Adicionar licenças</button>}
         {onManageTeam && <button type="button" onClick={onManageTeam} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Gerenciar equipe<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
       </div>
     </header>
