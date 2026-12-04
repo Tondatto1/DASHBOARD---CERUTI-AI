@@ -3,22 +3,20 @@ import type { TeamMember } from '../../dashboard/team';
 import type { CalendarConnectionDTO, CalendarEventDTO, CalendarSyncTrackingPhase } from '../../calendar/api';
 import type { CalendarPeriod } from '../../calendar/ranges';
 import { formatPhoneE164 } from '../../dashboard/phone-format';
+import { formatFullName, formatShortName, getInitials } from '../../dashboard/user-name';
 import { CalendarConnectionActions } from './CalendarConnectionActions';
 import { CalendarConnectionSummary } from './CalendarConnectionSummary';
 import { CalendarMemberAgenda } from './CalendarMemberAgenda';
 
-function initials(value: string) {
-  return value.trim().split(/\s+/u).slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase('pt-BR') || '?';
-}
-
 const colors = ['bg-sky-100 text-sky-800', 'bg-violet-100 text-violet-800', 'bg-amber-100 text-amber-800', 'bg-rose-100 text-rose-800', 'bg-teal-100 text-teal-800'];
 export function CalendarMemberRow({
-  member, index, connection, connections, currentMembershipId, expanded, events, eventLoading, eventError, period, customFrom, customTo,
+  member, peerNames = [], index, connection, connections, currentMembershipId, expanded, events, eventLoading, eventError, period, customFrom, customTo,
   busy, syncBlocked, trackingPhase, onToggleAgenda, onConnect, onSync, onCheckSyncStatus, onAskDisconnect,
   rangeLabel, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
   retryableError,
 }: {
   member: TeamMember;
+  peerNames?: readonly string[];
   index: number;
   connection: CalendarConnectionDTO | null;
   connections?: CalendarConnectionDTO[];
@@ -54,6 +52,8 @@ export function CalendarMemberRow({
   onRetryEvents: () => void;
 }) {
   const own = member.membershipId === currentMembershipId;
+  const fullName = formatFullName(member.name);
+  const shortName = formatShortName(member.name, peerNames);
   const agendaPanelId = `calendar-agenda-${encodeURIComponent(member.membershipId)}`;
   const busyPolling = own && (trackingPhase === 'REQUESTING' || trackingPhase === 'REQUESTED' || trackingPhase === 'QUEUED' || trackingPhase === 'SYNCING' || trackingPhase === 'REFRESHING'
     || (trackingPhase === null && (connection?.syncStatus === 'QUEUED' || connection?.syncStatus === 'SYNCING')));
@@ -65,17 +65,17 @@ export function CalendarMemberRow({
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 px-3 py-4 transition-colors hover:bg-slate-50/70 motion-reduce:transition-none sm:px-4 sm:py-4 lg:grid-cols-[minmax(0,1fr)_auto_auto] xl:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-x-4">
         <button
           type="button"
-          aria-label={`${expanded ? 'Recolher' : 'Expandir'} agenda de ${member.name}`}
+          aria-label={`${expanded ? 'Recolher' : 'Expandir'} agenda de ${fullName}`}
           aria-expanded={expanded}
           aria-controls={agendaPanelId}
           onClick={onToggleAgenda}
           className="group col-start-1 row-start-1 flex min-h-10 min-w-0 flex-wrap items-center gap-x-5 gap-y-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
         >
           <span className="flex min-w-0 items-center gap-3">
-            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${colors[index % colors.length]}`}>{initials(member.name)}</span>
+            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${colors[index % colors.length]}`}>{getInitials(member.name)}</span>
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="min-w-0 max-w-full break-words text-[15px] font-semibold leading-5 text-slate-900">{member.name}</span>
+                <span title={fullName} aria-label={fullName} className="min-w-0 max-w-full break-words text-[15px] font-semibold leading-5 text-slate-900">{shortName}</span>
                 {own && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-600">Você</span>}
               </span>
               <span className="mt-1 block break-words text-[13px] leading-4 text-slate-600">{phone}</span>
@@ -86,7 +86,7 @@ export function CalendarMemberRow({
         {own && <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 pl-12 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:justify-end xl:pl-0">
           <CalendarConnectionActions membershipId={member.membershipId} currentMembershipId={currentMembershipId} connection={connection} busy={busy} syncBlocked={syncBlocked} trackingPhase={trackingPhase} onConnect={onConnect} onSync={onSync} onCheckSyncStatus={onCheckSyncStatus} onAskDisconnect={onAskDisconnect} />
         </div>}
-        <button type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} agenda de ${member.name}`} aria-expanded={expanded} aria-controls={agendaPanelId} onClick={onToggleAgenda} className="col-start-2 row-start-1 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 xl:col-start-3">
+        <button type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} agenda de ${fullName}`} aria-expanded={expanded} aria-controls={agendaPanelId} onClick={onToggleAgenda} className="col-start-2 row-start-1 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 xl:col-start-3">
           {expanded ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
         </button>
       </div>

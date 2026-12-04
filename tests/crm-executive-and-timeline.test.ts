@@ -102,7 +102,7 @@ test("consultants with the same display name stay separated by membership ID", (
     records: [record({ ownerMembershipId: "member-a", estimatedAmount: "100.00" }), record({ id: "d2", ownerMembershipId: "member-b", estimatedAmount: "200.00" })],
     team, loading: false, period: { from: "2026-11-01", to: "2026-12-01" }, onPeriod: () => {},
   }));
-  assert.equal((panel.match(/Consultora Maria/g) ?? []).length, 2);
+  assert.equal((panel.match(/<p title="Consultora Maria" aria-label="Consultora Maria"/g) ?? []).length, 2);
   assert.match(panel, /R\$ 100,00/);
   assert.match(panel, /R\$ 200,00/);
 });

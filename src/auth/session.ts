@@ -1,4 +1,5 @@
 import type { AccessSession, ApiError, DashboardOrganizationOption, DashboardSession } from "./api";
+import { formatFullName, formatShortName, getInitials } from "../dashboard/user-name";
 
 export type SessionResolution =
   | { kind: "authenticated"; session: DashboardSession }
@@ -110,9 +111,8 @@ export function dashboardSidebarIdentity(session: DashboardSession) {
   const role = session.organization.roles.includes('OWNER')
     ? 'Gestor'
     : session.organization.roles.includes('SELLER') ? 'Vendedor' : 'Usuário';
-  const displayName = session.user?.name?.trim() || 'Usuário';
-  const initials = displayName === 'Usuário'
-    ? 'U'
-    : displayName.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase('pt-BR');
-  return { displayName, ...(session.user?.email ? { email: session.user.email } : {}), initials, role };
+  const fullName = formatFullName(session.user?.name) || 'Usuário';
+  const displayName = fullName === 'Usuário' ? fullName : formatShortName(fullName);
+  const initials = fullName === 'Usuário' ? 'U' : getInitials(fullName);
+  return { displayName, fullName, ...(session.user?.email ? { email: session.user.email } : {}), initials, role };
 }

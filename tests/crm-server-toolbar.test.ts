@@ -24,7 +24,7 @@ test("SELLER sees only the selected Minha carteira option in the responsible fil
   assert.deepEqual(crmOwnerFilterOptions(false, "m1", [{ membershipId: "m2", name: "Outro vendedor" }] as never), [
     { value: "", label: "Toda a equipe" },
     { value: "m1", label: "Minha carteira" },
-    { value: "m2", label: "Outro vendedor" },
+    { value: "m2", label: "Outro Vendedor" },
   ]);
 });
 

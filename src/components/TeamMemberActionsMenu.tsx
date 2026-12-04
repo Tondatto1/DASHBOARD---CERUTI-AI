@@ -4,6 +4,7 @@ import { Mail, MoreVertical, Phone, Trash2 } from 'lucide-react';
 
 import { handleMenuKeydown, isOutsideTeamMenu, placeTeamMenu, teamMenuActions } from '../dashboard/team-interactions';
 import type { TeamMember } from '../dashboard/team';
+import { formatFullName } from '../dashboard/user-name';
 
 type Props = {
   member: TeamMember;
@@ -84,7 +85,7 @@ export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onE
         ref={triggerRef}
         type="button"
         disabled={disabled}
-        aria-label={`Ações de ${member.name}`}
+        aria-label={`Ações de ${formatFullName(member.name)}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={`team-actions-${member.membershipId}`}
@@ -98,7 +99,7 @@ export function TeamMemberActionsMenu({ member, actorMembershipId, disabled, onE
           ref={menuRef}
           role="menu"
           id={`team-actions-${member.membershipId}`}
-          aria-label={`Ações de ${member.name}`}
+          aria-label={`Ações de ${formatFullName(member.name)}`}
           style={position ? { top: position.top, left: position.left } : { top: 0, left: 0, visibility: 'hidden' }}
           onKeyDown={(event) => handleMenuKeydown(event, [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])], activeIndex(), () => close(), triggerRef.current ?? { focus() {} })}
           className="fixed z-[var(--layer-popover)] max-h-[calc(100vh-1rem)] min-w-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-xl ring-1 ring-slate-900/5"

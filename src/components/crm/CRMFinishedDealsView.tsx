@@ -4,6 +4,7 @@ import type { TeamMember } from "../../dashboard/team";
 import type { CrmDealRecord } from "../../dashboard/crm/api";
 import { filterFinishedDeals, finishedDealOutcomePresentation, formatFinishedDealCloseDate, summarizeFinishedDeals } from "../../dashboard/crm/finished-deals";
 import { formatCrmBrlCompact } from "../../dashboard/crm/money";
+import { formatFullName, formatShortName } from "../../dashboard/user-name";
 
 type OutcomeFilter = "ALL" | "WON" | "LOST";
 type Props = {
@@ -126,7 +127,7 @@ function FinishedDealRow({ record, team, onOpen }: { record: CrmDealRecord; team
     <td className="px-3 py-3"><span className={`inline-flex min-h-6 items-center rounded-full px-2.5 text-xs font-semibold ${outcome.tone === "won" ? "bg-emerald-50 text-emerald-800" : outcome.tone === "lost" ? "bg-rose-50 text-rose-800" : "bg-slate-100 text-slate-600"}`}>{outcome.label}</span></td>
     <td className="px-3 py-3 font-medium tabular-nums text-slate-800" title={amount == null ? undefined : deal.outcome === "WON" ? "Valor final" : "Valor estimado"}>{formattedAmount}</td>
     <td className="px-3 py-3 tabular-nums text-slate-600">{closedDate || "—"}</td>
-    <td className="truncate px-3 py-3 pr-5 text-slate-600" title={owner || undefined}>{owner || "—"}</td>
+    <td className="truncate px-3 py-3 pr-5 text-slate-600" title={owner ? formatFullName(owner) : undefined} aria-label={owner ? formatFullName(owner) : "Sem responsável"}>{owner ? formatShortName(owner, team.map((member) => member.name)) : "—"}</td>
   </tr>;
 }
 

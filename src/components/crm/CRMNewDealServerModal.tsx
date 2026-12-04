@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LoaderCircle, Plus, UserRound, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { TeamMember } from "../../dashboard/team";
+import { formatFullName } from "../../dashboard/user-name";
 import type { CrmCustomer, CrmDealRecord, CrmFarm, CrmStage, CrmTag, createCrmClient } from "../../dashboard/crm/api";
 import { parseCrmBrl } from "../../dashboard/crm/money";
 import { parseCrmDate } from "../../dashboard/crm/date";
@@ -332,7 +333,7 @@ export function CRMNewDealServerModal({ client, pipelineId, stages, membershipId
               </section>
               <div className="sm:col-span-2"><label className={label} htmlFor="crm-new-tags">Tags</label><CRMTagPicker id="crm-new-tags" tags={tags} selectedIds={tagIds} onChange={setTagIds} canCreate={canManageTags} onCreate={onTagCreated} disabled={creatingDeal} /></div>
               <div><label htmlFor="crm-stage" className={label}>Fase do pipeline *</label><select id="crm-stage" required className={field} value={stageId} onChange={(event) => setStageId(event.target.value)}>{stages.filter((stage) => stage.isActive).map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select></div>
-              {isOwner && <div><label htmlFor="crm-owner" className={label}>Consultor responsável</label><select id="crm-owner" className={field} value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>{team.map((member) => <option key={member.membershipId} value={member.membershipId}>{member.name}</option>)}</select></div>}
+              {isOwner && <div><label htmlFor="crm-owner" className={label}>Consultor responsável</label><select id="crm-owner" className={field} value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>{team.map((member) => <option key={member.membershipId} value={member.membershipId}>{formatFullName(member.name)}</option>)}</select></div>}
               <div><label htmlFor="crm-amount" className={label}>Valor estimado em BRL</label><CRMMoneyInput id="crm-amount" className={field} value={amount} onValueChange={(value) => { setAmount(value); setAmountError(""); }} placeholder="R$ 0,00" aria-invalid={Boolean(amountError)} aria-describedby={amountError ? "crm-amount-error" : undefined} />{amountError && <p id="crm-amount-error" role="alert" className="mt-1 text-xs text-rose-700">{amountError}</p>}</div>
               <div><label htmlFor="crm-priority" className={label}>Prioridade</label><select id="crm-priority" className={field} value={priority} onChange={(event) => setPriority(event.target.value)}><option value="LOW">Baixa</option><option value="NORMAL">Normal</option><option value="HIGH">Alta</option><option value="URGENT">Urgente</option></select></div>
               <div><label htmlFor="crm-close-date" className={label}>Previsão de fechamento</label><input id="crm-close-date" inputMode="numeric" placeholder="DD/MM/AAAA" className={field} value={dateText} onChange={(event) => { setDateText(event.target.value); setDateError(""); }} aria-invalid={Boolean(dateError)} aria-describedby={dateError ? "crm-date-error" : undefined} />{dateError && <p id="crm-date-error" role="alert" className="mt-1 text-xs text-rose-700">{dateError}</p>}</div>

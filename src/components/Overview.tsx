@@ -19,6 +19,7 @@ import { activeCollaboratorAvatarSummary, activeTeamPercentage, categoryPresenta
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { formatPhoneE164 } from '../dashboard/phone-format';
 import { PeriodSelector } from './PeriodSelector';
+import { formatFullName, formatShortName, getInitials } from '../dashboard/user-name';
 
 interface OverviewProps {
   overview: DashboardOverview | null;
@@ -365,10 +366,10 @@ export function Overview({
               ) : activeMembers.map((member) => (
                 <div key={member.membershipId} className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/40 px-2.5 py-2.5 sm:px-3">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-xs font-black text-white">{member.name.trim().slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-[10px] font-black text-white">{getInitials(member.name)}</span>
                     <div className="min-w-0">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-xs font-bold text-slate-800">{member.name}</span>
+                        <span title={formatFullName(member.name)} aria-label={formatFullName(member.name)} className="truncate text-xs font-bold text-slate-800">{formatShortName(member.name, activeMembers.map((item) => item.name))}</span>
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-label="Ativo" title="Ativo" />
                       </div>
                       <span className="block truncate text-[10px] text-slate-500">{formatPhoneE164(member.phoneE164) ?? 'Telefone não informado'}</span>
@@ -430,10 +431,10 @@ export function Overview({
               <div className="max-h-48 space-y-2 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#fecdd3 transparent' }}>
                 {overview.attentionRequired.members.map((member) => (
                   <div key={`${member.membershipId}-${member.assignmentId}`} className="flex items-start gap-3 rounded-xl border border-rose-100 bg-rose-50/45 px-3 py-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-xs font-black text-rose-700">{member.name.trim().slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-[10px] font-black text-rose-700">{getInitials(member.name)}</span>
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                        <p className="break-words text-sm font-bold text-slate-800">{member.name}</p>
+                        <p title={formatFullName(member.name)} aria-label={formatFullName(member.name)} className="break-words text-sm font-bold text-slate-800">{formatShortName(member.name, overview.attentionRequired.members.map((item) => item.name))}</p>
                         <p className="break-words text-xs text-slate-500">{formatPhoneE164(member.phoneE164) ?? 'Telefone não informado'}</p>
                       </div>
                       <p className="mt-1 text-xs font-semibold text-rose-700">Nenhum plano gerado nos últimos 7 dias</p>
