@@ -10,6 +10,7 @@ import {
   getSeatExpansionIdempotencyKey,
   invalidateAfterAdditionalLicenseExpansionApplied,
   isSeatExpansionFeatureEnabled,
+  seatExpansionPaymentMethods,
   parseSeatExpansionRecord,
   type AdditionalLicenseQuote,
   type AdditionalLicensePurchaseState,
@@ -54,6 +55,34 @@ test('dialog presents authoritative quote values, capacity, remaining term, due 
     assert.ok(html.includes(value), `expected quote field: ${value}`);
   }
   assert.match(html, /Cotação válida/u);
+});
+
+test('eligible payment methods are displayed as fully visible accessible radio cards', () => {
+  const html = render(quoteState, ['PIX', 'CREDIT_CARD']);
+  assert.match(html, /role="radiogroup"/u);
+  assert.match(html, /type="radio"[^>]*value="PIX"/u);
+  assert.match(html, /type="radio"[^>]*value="CREDIT_CARD"/u);
+  assert.match(html, /Pagamento à vista/u);
+  assert.match(html, /Pagamento com cartão/u);
+  assert.doesNotMatch(html, /<select[^>]*additional-license-payment-method/u);
+});
+
+test('card method stays behind its explicit secure-checkout flag', () => {
+  assert.deepEqual(seatExpansionPaymentMethods(true, undefined), ['PIX']);
+  assert.deepEqual(seatExpansionPaymentMethods(true, 'false'), ['PIX']);
+  assert.deepEqual(seatExpansionPaymentMethods(true, 'true'), ['PIX', 'CREDIT_CARD']);
+  assert.deepEqual(seatExpansionPaymentMethods(false, 'true'), []);
+});
+
+test('card checkout status never displays PIX-only payment instructions or QR code', () => {
+  const html = render({ kind: 'payment_pending', expansion: {
+    ...expansionFixture,
+    status: 'PAYMENT_PENDING',
+    paymentMethod: 'CREDIT_CARD',
+    pix: { payload: 'must-not-be-shown', encodedImage: 'data:image/png;base64,cGl4', expiresAt: '2027-12-07T23:59:00.000Z' },
+  } });
+  assert.match(html, /Pagamento pendente/u);
+  assert.doesNotMatch(html, /Pague com PIX|QR Code PIX|Código copia e cola|must-not-be-shown/u);
 });
 
 test('quote selection has no fabricated financial outcome', () => {

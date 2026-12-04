@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Copy, Minus, Plus, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Copy, CreditCard, Minus, Plus, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { DashboardBillingSummary, DashboardSeatExpansion, DashboardSeatExpansionHolderBody, DashboardSeatExpansionCardBody, DashboardRecoveryPaymentMethod } from '../auth/api';
 import { checkoutDashboardSeatExpansion, getDashboardBillingSummary, getDashboardSeatExpansion, quoteDashboardSeatExpansion } from '../auth/api';
 import { billingPlanLabel, billingSeatCount, formatBillingInstant, formatBillingMoney, formatCivilBillingDate } from '../dashboard/billing-presentation';
 import { dashboardDataCache } from '../dashboard/cache';
 import { dashboardKeys } from '../dashboard/keys';
-import { canEditSeatExpansionQuantity, changeSeatExpansionQuantity, copySeatExpansionPixCode, createSubmissionGuard, getSeatExpansionIdempotencyKey, invalidateAfterAdditionalLicenseExpansionApplied, isSeatExpansionFeatureEnabled, seatExpansionErrorMessage, stateForSeatExpansion, type AdditionalLicensePurchaseState, type AdditionalLicenseQuote } from '../dashboard/additional-license-purchase';
+import { canEditSeatExpansionQuantity, changeSeatExpansionQuantity, copySeatExpansionPixCode, createSubmissionGuard, getSeatExpansionIdempotencyKey, invalidateAfterAdditionalLicenseExpansionApplied, isSeatExpansionFeatureEnabled, seatExpansionErrorMessage, seatExpansionPaymentMethods, stateForSeatExpansion, type AdditionalLicensePurchaseState, type AdditionalLicenseQuote } from '../dashboard/additional-license-purchase';
 import { DashboardModal } from './DashboardModal';
 import { secureCardPayload, SecureCardForm, type SecureCardFormValues } from './SecureCardForm';
 
@@ -309,12 +309,28 @@ export function AdditionalLicensePurchaseContent({ state, summary, maxAdditional
           <p className="border-t border-slate-100 pt-4 text-sm leading-5 text-slate-600">Calcular a expansão não gera cobrança. As novas licenças ficam disponíveis após a confirmação do pagamento.</p>
 
           {canChooseMethod && <div className="mt-5 border-t border-slate-100 pt-5">
-            <label htmlFor="additional-license-payment-method" className="text-sm font-semibold text-slate-900">Forma de pagamento</label>
-            {methods.length ? <select id="additional-license-payment-method" value={selectedMethod} onChange={(event) => setSelectedMethod(event.target.value as DashboardRecoveryPaymentMethod)} className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100">{methods.map((method) => <option key={method} value={method}>{method === 'PIX' ? 'PIX' : 'Cartão de crédito'}</option>)}</select> : <p className="mt-1 text-sm text-slate-500">Nenhuma forma de pagamento está disponível para esta contratação.</p>}
+            <fieldset role="radiogroup" aria-labelledby="additional-license-payment-method-label" className="grid gap-2.5">
+              <legend id="additional-license-payment-method-label" className="mb-2 text-sm font-semibold text-slate-900">Forma de pagamento</legend>
+              {methods.map((method) => {
+                const isPix = method === 'PIX';
+                const title = isPix ? 'PIX' : 'Cartão de crédito';
+                const description = isPix ? 'Pagamento à vista' : 'Pagamento com cartão';
+                const Icon = isPix ? QrCode : CreditCard;
+                return <label key={method} className="relative block cursor-pointer rounded-xl focus-within:outline-none">
+                  <input type="radio" name="additional-license-payment-method" value={method} checked={selectedMethod === method} onChange={() => setSelectedMethod(method)} aria-label={`${title}. ${description}.`} className="peer sr-only" />
+                  <span className="flex min-h-[76px] items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 pr-12 transition-colors hover:border-emerald-300 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 peer-focus-visible:ring-offset-2">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition-colors peer-checked:bg-emerald-100 peer-checked:text-emerald-800"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                    <span className="min-w-0"><span className="block text-sm font-bold text-slate-900">{title}</span><span className="mt-0.5 block text-sm text-slate-600">{description}</span></span>
+                  </span>
+                  <span className="pointer-events-none absolute right-4 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-slate-300 bg-white text-transparent transition-colors peer-checked:border-emerald-700 peer-checked:bg-emerald-700 peer-checked:text-white"><Check className="h-3.5 w-3.5" aria-hidden="true" /></span>
+                </label>;
+              })}
+              {methods.length === 0 && <p className="text-sm text-slate-500">Nenhuma forma de pagamento está disponível para esta contratação.</p>}
+            </fieldset>
           </div>}
           {!canChooseMethod && expansion?.paymentMethod && <div className="mt-5 border-t border-slate-100 pt-5"><p className="text-[13px] text-slate-500">Forma de pagamento</p><p className="mt-1 text-sm font-semibold text-slate-800">{expansion.paymentMethod === 'PIX' ? 'PIX' : 'Cartão de crédito'}</p></div>}
 
-          {expansion?.pix && state.kind === 'payment_pending' && <section aria-label="Pagamento por PIX" className="mt-5 border-t border-slate-100 pt-5"><h4 className="text-base font-semibold text-slate-950">Pague com PIX</h4><div className="mt-3 flex flex-wrap items-start gap-4">{expansion.pix.encodedImage && <img src={expansion.pix.encodedImage.startsWith('data:image/') ? expansion.pix.encodedImage : `data:image/png;base64,${expansion.pix.encodedImage}`} alt="QR Code PIX para pagamento das licenças" className="h-36 w-36 rounded-xl border border-slate-200 bg-white p-2 object-contain" />}<div className="min-w-0 flex-1">{expansion.pix.payload && <label className="grid gap-1.5 text-[13px] font-semibold text-slate-600">Código copia e cola<input readOnly value={expansion.pix.payload} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-normal" /></label>}<p className="mt-2 text-sm text-slate-500">Válido até {formatBillingInstant(expansion.pix.expiresAt) ?? 'horário não informado'}.</p></div></div></section>}
+          {expansion?.paymentMethod === 'PIX' && expansion.pix && state.kind === 'payment_pending' && <section aria-label="Pagamento por PIX" className="mt-5 border-t border-slate-100 pt-5"><h4 className="text-base font-semibold text-slate-950">Pague com PIX</h4><div className="mt-3 flex flex-wrap items-start gap-4">{expansion.pix.encodedImage && <img src={expansion.pix.encodedImage.startsWith('data:image/') ? expansion.pix.encodedImage : `data:image/png;base64,${expansion.pix.encodedImage}`} alt="QR Code PIX para pagamento das licenças" className="h-36 w-36 rounded-xl border border-slate-200 bg-white p-2 object-contain" />}<div className="min-w-0 flex-1">{expansion.pix.payload && <label className="grid gap-1.5 text-[13px] font-semibold text-slate-600">Código copia e cola<input readOnly value={expansion.pix.payload} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-normal" /></label>}<p className="mt-2 text-sm text-slate-500">Válido até {formatBillingInstant(expansion.pix.expiresAt) ?? 'horário não informado'}.</p></div></div></section>}
           {state.kind === 'payment_unknown' && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">A consulta está sendo repetida para esta mesma expansão. Não gere outro pagamento.</p>}
           {state.kind === 'communication_error' && (state.expansion || state.quote) && <button type="button" onClick={onRefreshStatus} className="mt-4 min-h-11 rounded-lg px-3 text-sm font-semibold text-slate-700 underline">Atualizar situação</button>}
           {statusError && <p role="status" className="mt-3 text-sm text-amber-900">{statusError}</p>}
@@ -368,7 +384,7 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
   const lastOpenRef = useRef(false);
   const reducedMotion = useReducedMotion();
 
-  const launchPaymentMethods: DashboardRecoveryPaymentMethod[] = cardEnabled ? ['PIX', 'CREDIT_CARD'] : ['PIX'];
+  const launchPaymentMethods = seatExpansionPaymentMethods(enabled, import.meta.env.VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED);
   const currentContractedSeats = snapshot.data ? billingSeatCount(snapshot.data.seats.contracted) : null;
   const maximumAdditionalSeats = currentContractedSeats === null ? 500 : Math.max(0, 500 - currentContractedSeats);
 

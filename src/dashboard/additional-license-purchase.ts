@@ -31,6 +31,11 @@ export function isSeatExpansionFeatureEnabled(env: Record<string, string | undef
   return (deployEnvironment === 'production' || deployEnvironment === 'staging') && featureEnabled;
 }
 
+export function seatExpansionPaymentMethods(expansionEnabled: boolean, cardCheckoutFlag: string | undefined): Array<'PIX' | 'CREDIT_CARD'> {
+  if (!expansionEnabled) return [];
+  return cardCheckoutFlag === 'true' ? ['PIX', 'CREDIT_CARD'] : ['PIX'];
+}
+
 export function seatExpansionErrorMessage(code: string | undefined, statusCode?: number, phase: 'quote' | 'checkout' | 'status' = 'checkout') {
   const messages: Record<string, string> = {
     INVALID_ADDITIONAL_SEAT_COUNT: 'A quantidade deve ser um número inteiro válido e respeitar o limite total de 500 licenças.',

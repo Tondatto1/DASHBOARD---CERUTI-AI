@@ -63,3 +63,5 @@ VITE_BILLING_SEAT_EXPANSION_ENABLED=false
 `VITE_DEPLOY_ENV` não determina a URL da API. A seleção da API de staging ou produção continua sendo feita pela configuração de deploy existente; `VITE_API_PROXY_TARGET` segue reservado ao proxy local. Não derive uma URL de API de `VITE_DEPLOY_ENV`.
 
 O checkout por cartão continua exigindo a flag independente `VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED=true`. Não habilitar essa opção sem revisão de segurança e conformidade do checkout transparente. O formulário mantém PAN/CCV somente em estado transitório de componente, sem persistência ou logging; a API, porém, recebe esses dados diretamente. A implementação frontend não comprova conformidade PCI nem substitui auditoria operacional do ambiente/Asaas.
+
+A cotação não retorna uma lista de formas de pagamento elegíveis. Por isso, o frontend mantém PIX como padrão e só oferece cartão quando a flag independente acima está explicitamente habilitada; o checkout continua sujeito à autorização final do backend e pode retornar `PAYMENT_METHOD_NOT_AVAILABLE`. O seletor apresenta os métodos habilitados como opções de radio card, sem dropdown sujeito a corte pelo modal.
