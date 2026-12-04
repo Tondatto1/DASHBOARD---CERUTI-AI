@@ -132,3 +132,13 @@ export function createSubmissionGuard() {
     try { return await operation(); } finally { pending = false; }
   };
 }
+
+export async function copySeatExpansionPixCode(payload: string, writeText: (text: string) => Promise<void>) {
+  if (!payload.trim()) return false;
+  try {
+    await writeText(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import {
   createSubmissionGuard,
   changeSeatExpansionQuantity,
+  copySeatExpansionPixCode,
   getSeatExpansionIdempotencyKey,
   invalidateAfterAdditionalLicenseExpansionApplied,
   isSeatExpansionFeatureEnabled,
@@ -97,8 +98,91 @@ test('each quote and payment outcome has a distinct presentation and only applie
   for (const [state, label] of states) assert.match(render(state), new RegExp(label, 'u'));
   for (const [state] of states) assert.doesNotMatch(render(state), /Suas novas licenças estão disponíveis/u);
   const applied = render({ kind: 'applied', expansion: { ...expansionFixture, status: 'APPLIED' } });
-  assert.match(applied, /Suas novas licenças estão disponíveis! Você já pode adicionar novos colaboradores à sua equipe\./u);
+  assert.match(applied, /Suas novas licenças estão disponíveis!/u);
+  assert.match(applied, /Você já pode adicionar novos colaboradores à sua equipe\./u);
   assert.match(applied, /Gerenciar equipe/u);
+});
+
+test('pending PIX replaces the quote layout with a focused payment screen and uses the PIX expiry field', () => {
+  const html = render({ kind: 'payment_pending', expansion: {
+    ...expansionFixture,
+    status: 'PAYMENT_PENDING',
+    paymentMethod: 'PIX',
+    pix: { payload: '000201-pix-copy-paste', encodedImage: 'data:image/png;base64,cGl4', expiresAt: '2027-12-07T23:59:00.000Z' },
+  } });
+
+  assert.match(html, /Pague com PIX/u);
+  assert.match(html, /Escaneie o QR Code ou copie o código PIX para concluir a contratação/u);
+  assert.match(html, /QR Code PIX para pagamento das licenças/u);
+  assert.match(html, /R\$ 188,31/u);
+  assert.match(html, /2 licenças adicionais/u);
+  assert.match(html, /Copiar código PIX/u);
+  assert.match(html, /Atualizar situação/u);
+  assert.match(html, /07\/12\/2027/u);
+  assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão|Forma de pagamento|Vencimento original/u);
+  assert.doesNotMatch(html, /Cancelar pedido/u);
+});
+
+test('expired PIX QR is not offered for payment and uncertain status does not invite a second payment', () => {
+  const pending = render({ kind: 'payment_pending', expansion: {
+    ...expansionFixture, status: 'PAYMENT_PENDING', paymentMethod: 'PIX',
+    pix: { payload: 'expired-pix', encodedImage: 'data:image/png;base64,cGl4', expiresAt: '2020-12-04T18:30:00.000Z' },
+  } });
+  assert.match(pending, /Este QR Code expirou/u);
+  assert.doesNotMatch(pending, /Copiar código PIX|<img/u);
+
+  const uncertain = render({ kind: 'payment_unknown', expansion: {
+    ...expansionFixture, status: 'PAYMENT_UNKNOWN', paymentMethod: 'PIX',
+    pix: { payload: 'uncertain-pix', encodedImage: 'data:image/png;base64,cGl4', expiresAt: '2027-12-07T23:59:00.000Z' },
+  } });
+  assert.match(uncertain, /não pague novamente/u);
+  assert.match(uncertain, /Atualizar situação/u);
+  assert.doesNotMatch(uncertain, /Copiar código PIX|<img/u);
+});
+
+test('confirmation is a separate review step with back and submit actions', () => {
+  const html = render({ kind: 'confirmation', quote, selectedPaymentMethod: 'PIX' }, ['PIX']);
+  assert.match(html, /Confirme a contratação/u);
+  assert.match(html, /Resumo da contratação/u);
+  assert.match(html, /Licenças adicionais/u);
+  assert.match(html, />2<\/dd>/u);
+  assert.match(html, /Capacidade após a expansão/u);
+  assert.match(html, /R\$ 188,31/u);
+  assert.match(html, /PIX/u);
+  assert.match(html, /Vencimento original/u);
+  assert.match(html, /Voltar/u);
+  assert.match(html, /Confirmar e pagar/u);
+  assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão/u);
+});
+
+test('applied expansion replaces the payment view with a compact success screen', () => {
+  const html = render({ kind: 'applied', expansion: { ...expansionFixture, status: 'APPLIED' } });
+  assert.match(html, /Licenças adicionadas com sucesso!/u);
+  assert.match(html, /Licenças adicionadas/u);
+  assert.match(html, />2<\/dd>/u);
+  assert.match(html, /Capacidade contratada/u);
+  assert.match(html, /Vencimento original/u);
+  assert.match(html, /Fechar/u);
+  assert.match(html, /Gerenciar equipe/u);
+  assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão|QR Code PIX/u);
+});
+
+test('PIX copy reports success only when the browser clipboard accepts the code', async () => {
+  let copied = '';
+  assert.equal(await copySeatExpansionPixCode('000201-pix', async (value) => { copied = value; }), true);
+  assert.equal(copied, '000201-pix');
+  assert.equal(await copySeatExpansionPixCode('  ', async () => {}), false);
+  assert.equal(await copySeatExpansionPixCode('000201-pix', async () => { throw new Error('clipboard denied'); }), false);
+});
+
+test('closing and reopening a pending payment keeps its expansion and rechecks status without cancellation', () => {
+  const dialog = readFileSync(new URL('../src/components/AdditionalLicensePurchaseDialog.tsx', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../src/auth/api.ts', import.meta.url), 'utf8');
+  assert.match(dialog, /const reopened = open && !lastOpenRef\.current/u);
+  assert.match(dialog, /if \(currentExpansion\?\.organizationId === organizationId\) void refreshStatus\(\)/u);
+  assert.match(dialog, /if \(!open\) return undefined/u);
+  assert.doesNotMatch(dialog, /Cancelar pedido/u);
+  assert.doesNotMatch(api, /cancelDashboardSeatExpansion|DELETE\s+\/dashboard\/billing\/seats/u);
 });
 
 test('quantity control has accessible increment and decrement actions', () => {
