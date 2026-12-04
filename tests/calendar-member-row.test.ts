@@ -20,13 +20,14 @@ const connection: CalendarConnectionDTO = {
 };
 const source = readFileSync(new URL('../src/components/calendar/CalendarMemberRow.tsx', import.meta.url), 'utf8');
 
-function renderRow(expanded: boolean, selectedConnection: CalendarConnectionDTO | null = connection, currentMembershipId = member.membershipId) {
+function renderRow(expanded: boolean, selectedConnection: CalendarConnectionDTO | null = connection, currentMembershipId = member.membershipId, connections = selectedConnection ? [selectedConnection] : []) {
   return renderToStaticMarkup(createElement(CalendarMemberRow, {
     member, index: 0, connection: selectedConnection, currentMembershipId, expanded, events: [], eventLoading: false,
-    eventError: null, period: 'week', customFrom: '', customTo: '', busy: false, syncBlocked: false,
-    confirmingDisconnect: false, trackingPhase: null, rangeLabel: '19–25 de outubro de 2026', navigationDisabled: false,
+    ...({ connections } as object),
+    eventError: null, period: 'week', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
+    trackingPhase: null, rangeLabel: '19–25 de outubro de 2026', navigationDisabled: false,
     todayDisabled: false, retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
-    onCheckSyncStatus() {}, onAskDisconnect() {}, onDisconnect() {}, onCancelDisconnect() {}, onPrevious() {},
+    onCheckSyncStatus() {}, onAskDisconnect(_connection: CalendarConnectionDTO) {}, onPrevious() {},
     onNext() {}, onToday() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
   }));
 }
@@ -36,18 +37,20 @@ test('main member row prioritizes name, phone, provider and sync without either 
   assert.match(html, /Maria de Oliveira e Souza/u);
   assert.match(html, /Você/u);
   assert.match(html, /\+55 \(11\) 99999-8888/u);
-  assert.match(html, /Google Calendar · Conectado/u);
-  assert.match(html, /Sincronizado/u);
+  assert.match(html, /Google Calendar/u);
+  assert.match(html, /Conectado/u);
+  assert.match(html, /Última sincronização bem-sucedida/u);
   assert.doesNotMatch(html, /maria@ceruti\.test|agenda@google\.test|>Ativo</u);
   assert.match(html, /aria-expanded="false"/u);
   assert.match(html, />Sincronizar</u);
   assert.match(html, />Mais ações</u);
+  assert.doesNotMatch(html, /Sincronizado agora/u);
 });
 
 test('expanded agenda presents the connected account as integration detail for self and colleague', () => {
   for (const currentMembershipId of [member.membershipId, 'another-member']) {
     const html = renderRow(true, connection, currentMembershipId);
-    assert.match(html, /Conta conectada/u);
+    assert.match(html, /Contas conectadas/u);
     assert.match(html, /agenda@google\.test/u);
     assert.doesNotMatch(html, /maria@ceruti\.test/u);
     if (currentMembershipId !== member.membershipId) assert.doesNotMatch(html, /Mais ações|Sincronizar/u);
@@ -56,21 +59,51 @@ test('expanded agenda presents the connected account as integration detail for s
 
 test('disconnected member keeps a compact row and does not show connected-account detail', () => {
   const html = renderRow(true, null);
-  assert.match(html, /Calendário não conectado/u);
+  assert.match(html, /Nenhum calendário conectado/u);
   assert.doesNotMatch(html, /Conta conectada|agenda@google\.test/u);
   assert.doesNotMatch(html, /xl:col-start-4/u);
 });
 
 test('Microsoft connection and reconnection state remain visible without exposing its email in the row', () => {
   const html = renderRow(false, { ...connection, provider: 'microsoft', status: 'REAUTH_REQUIRED', syncStatus: 'REAUTH_REQUIRED' });
-  assert.match(html, /Microsoft Outlook · Reconexão necessária/u);
+  assert.match(html, /Microsoft Outlook/u);
+  assert.match(html, /Reconexão necessária/u);
   assert.doesNotMatch(html, /agenda@google\.test/u);
 });
 
-test('row has distinct responsive columns for identity, connection, sync and separate actions', () => {
-  assert.match(source, /xl:grid-cols-\[auto_minmax\(0,1\.25fr\)_minmax\(0,1fr\)_minmax\(0,\.8fr\)\]/u);
-  assert.match(source, /xl:col-start-3/u);
-  assert.match(source, /xl:col-start-4/u);
+test('row presents every provider connection and keeps successful sync separate from connection status', () => {
+  const microsoft = { ...connection, provider: 'microsoft' as const, accountEmail: 'agenda@outlook.test', lastSuccessfulSyncAt: null, status: 'REAUTH_REQUIRED' as const, syncStatus: 'REAUTH_REQUIRED' as const };
+  const html = renderRow(false, connection, member.membershipId, [connection, microsoft]);
+
+  assert.match(html, /Google Calendar/u);
+  assert.match(html, /Microsoft Outlook/u);
+  assert.match(html, /Conectado/u);
+  assert.match(html, /Reconexão necessária/u);
+  assert.match(html, /Última sincronização bem-sucedida/u);
+  assert.match(html, /Sem sincronização concluída/u);
+});
+
+test('expanded agenda exposes each connected account as separate integration detail', () => {
+  const microsoft = { ...connection, provider: 'microsoft' as const, accountEmail: 'agenda@outlook.test' };
+  const html = renderRow(true, connection, member.membershipId, [connection, microsoft]);
+
+  assert.match(html, /Contas conectadas/u);
+  assert.match(html, /agenda@google\.test/u);
+  assert.match(html, /agenda@outlook\.test/u);
+});
+
+test('connection failure is described separately from the connected provider', () => {
+  const html = renderRow(false, { ...connection, syncStatus: 'FAILED' });
+
+  assert.match(html, /Google Calendar/u);
+  assert.match(html, /Conectado/u);
+  assert.match(html, /Última tentativa não concluída/u);
+});
+
+test('context stays grouped at the left and wraps independently from the actions', () => {
+  assert.match(source, /group col-start-1 row-start-1 flex min-h-10 min-w-0 flex-wrap items-center gap-x-5 gap-y-3/u);
+  assert.match(source, /flex min-w-0 items-center gap-3/u);
+  assert.doesNotMatch(source, /justify-between/u);
   const primaryButtonEnd = source.indexOf('</button>');
   assert.ok(primaryButtonEnd >= 0 && source.indexOf('<CalendarConnectionActions') > primaryButtonEnd);
 });
