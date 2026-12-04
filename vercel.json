@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/identity/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dashboard-ia.ceruti.ia.br"
+        }
+      ],
+      "destination": "https://api.ceruti.ia.br/identity/:path*"
+    },
+    {
+      "source": "/dashboard/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dashboard-ia.ceruti.ia.br"
+        }
+      ],
+      "destination": "https://api.ceruti.ia.br/dashboard/:path*"
+    }
+  ]
+}
