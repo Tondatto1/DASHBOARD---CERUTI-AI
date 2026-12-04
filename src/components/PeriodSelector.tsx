@@ -12,6 +12,7 @@ interface PeriodSelectorProps {
   accent: PeriodSelectorAccent;
   ariaLabel: string;
   className?: string;
+  nowrapPresets?: boolean;
 }
 
 function formatDateDaysAgo(daysAgo: number) {
@@ -28,7 +29,7 @@ function periodDays(value: DashboardOverviewSelection) {
   return Math.max(1, Math.round((new Date(value.to).getTime() - new Date(value.from).getTime()) / (1000 * 60 * 60 * 24)) + 1);
 }
 
-export function PeriodSelector({ value, onChange, accent, ariaLabel, className = 'relative mt-5' }: PeriodSelectorProps) {
+export function PeriodSelector({ value, onChange, accent, ariaLabel, className = 'relative mt-5', nowrapPresets = false }: PeriodSelectorProps) {
   const [open, setOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const [startDate, setStartDate] = useState(() => typeof value === 'string' ? formatDateDaysAgo(6) : value.from);
@@ -82,7 +83,7 @@ export function PeriodSelector({ value, onChange, accent, ariaLabel, className =
           type="button"
           aria-pressed={value === periodOption}
           onClick={() => selectPreset(periodOption)}
-          className={`flex min-h-11 flex-1 items-center justify-center rounded-xl px-1 py-2 text-xs font-bold text-center transition-all sm:px-3 sm:text-sm ${value === periodOption ? activePresetClass : 'text-slate-500 hover:text-slate-800'}`}
+          className={`flex min-h-11 flex-1 items-center justify-center rounded-xl px-1 py-2 text-xs font-bold text-center transition-all sm:px-3 sm:text-sm ${nowrapPresets ? 'whitespace-nowrap' : ''} ${value === periodOption ? activePresetClass : 'text-slate-500 hover:text-slate-800'}`}
         >
           {periodOption.replace('d', '')} dias
         </button>

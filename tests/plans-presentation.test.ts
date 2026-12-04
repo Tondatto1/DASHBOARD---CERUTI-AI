@@ -258,7 +258,7 @@ test('Plans page stacks billing and seat details for narrow screens', () => {
   const source = readFileSync(new URL('../src/components/PlansView.tsx', import.meta.url), 'utf8');
   const licenseSource = readFileSync(new URL('../src/components/plans/LicenseUsage.tsx', import.meta.url), 'utf8');
 
-  assert.match(source, /grid items-stretch gap-4 lg:grid-cols-/u);
+  assert.match(source, /grid items-stretch gap-6 lg:grid-cols-\[minmax\(0,1\.5fr\)_minmax\(20rem,1fr\)\]/u);
   assert.match(licenseSource, /grid grid-cols-3 divide-x/u);
   assert.match(source, /sm:grid-cols-2/u);
 });
@@ -338,9 +338,25 @@ test('invoice actions retain safe external links and omit executable URLs', () =
 
 test('current and available plan cards stay horizontally grouped on desktop and stack on mobile', () => {
   const source = readFileSync(new URL('../src/components/PlansView.tsx', import.meta.url), 'utf8');
+  const capabilities = readFileSync(new URL('../src/components/plans/PlanCapabilities.tsx', import.meta.url), 'utf8');
 
-  assert.match(source, /grid items-stretch gap-4 lg:grid-cols-/u);
-  assert.match(source, /grid gap-2 sm:grid-cols-2 xl:grid-cols-5/u);
+  assert.match(source, /grid items-stretch gap-6 lg:grid-cols-\[minmax\(0,1\.5fr\)_minmax\(20rem,1fr\)\]/u);
+  assert.match(capabilities, /grid gap-4 sm:grid-cols-2 xl:grid-cols-5/u);
+});
+
+test('billing areas use the wide responsive container and avoid compressing page states', () => {
+  const source = readFileSync(new URL('../src/components/PlansView.tsx', import.meta.url), 'utf8');
+  const capabilities = readFileSync(new URL('../src/components/plans/PlanCapabilities.tsx', import.meta.url), 'utf8');
+  const periodSelector = readFileSync(new URL('../src/components/PeriodSelector.tsx', import.meta.url), 'utf8');
+
+  assert.match(source, /max-w-\[1440px\]/u);
+  assert.doesNotMatch(source, /mx-auto w-full max-w-6xl/u);
+  assert.doesNotMatch(source, /mx-auto max-w-3xl/u);
+  assert.match(source, /text-\[1\.75rem\].*sm:text-\[2rem\]/u);
+  assert.match(source, /minmax\(0,1\.5fr\)_minmax\(20rem,1fr\)/u);
+  assert.match(capabilities, /xl:grid-cols-5/u);
+  assert.match(periodSelector, /whitespace-nowrap/u);
+  assert.match(readFileSync(new URL('../src/components/plans/LicenseUsage.tsx', import.meta.url), 'utf8'), /2xl:flex-row/u);
 });
 
 test('billing areas persist in the URL and payment pages use organization-scoped cache keys', () => {

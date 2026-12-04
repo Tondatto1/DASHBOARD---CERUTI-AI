@@ -153,31 +153,31 @@ export function BillingLedger({ accessToken, organizationId }: { accessToken: st
     clearFilters();
   };
 
-  return <section aria-labelledby="billing-ledger-title" className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
-    <header className="flex flex-col gap-4 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+  return <section aria-labelledby="billing-ledger-title" className="min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
+    <header className="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
       <div><div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800"><History className="h-4 w-4" aria-hidden="true" /></span><h2 id="billing-ledger-title" className="text-base font-bold tracking-tight text-slate-950">Atividade financeira</h2></div><p className="mt-1.5 pl-10 text-sm text-slate-500">Pagamentos e cobranças da organização.</p>{snapshot.isFetching && snapshot.data && <p role="status" className="mt-1 pl-10 text-xs text-emerald-800">Atualizando registros…</p>}</div>
       <div role="group" aria-label="Tipo de movimentação" className="inline-flex min-h-10 w-full items-center rounded-xl bg-slate-100 p-1 sm:w-auto">
-        {([ ["payments", "Pagamentos"], ["charges", "Cobranças pendentes"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={kind === value} onClick={() => chooseKind(value)} className={`relative min-h-9 flex-1 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:flex-none sm:text-sm ${kind === value ? "text-slate-950" : "text-slate-500 hover:text-slate-800"}`}>
+        {([ ["payments", "Pagamentos"], ["charges", "Cobranças pendentes"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={kind === value} onClick={() => chooseKind(value)} className={`relative min-h-9 flex-1 rounded-lg px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:flex-none sm:px-3 sm:text-sm ${kind === value ? "text-slate-950" : "text-slate-500 hover:text-slate-800"}`}>
           {kind === value && <motion.span layoutId="billing-ledger-kind" transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }} className="absolute inset-0 rounded-lg bg-white shadow-sm" aria-hidden="true" />}
-          <span className="relative">{label}</span>
+          <span className="relative whitespace-nowrap">{label}</span>
         </button>)}
       </div>
     </header>
 
-    <div className="flex flex-col gap-3 bg-slate-50/70 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-6">
+    <div className="flex flex-col gap-3 bg-slate-50/70 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-6 lg:flex-nowrap lg:justify-between">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><Filter className="h-4 w-4 text-slate-500" aria-hidden="true" />Filtros{hasFilters && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-100 px-1 text-[11px] font-bold text-emerald-900">{Number(status !== "all") + Number(method !== "all") + Number(typeof period !== "string" || period !== "30d")}</span>}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${filtersOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>
-        <PeriodSelector value={period} onChange={setPeriod} accent="emerald" ariaLabel="Filtrar pagamentos por período" className="min-w-0 flex-1 sm:flex-none" />
+        <PeriodSelector value={period} onChange={setPeriod} accent="emerald" ariaLabel="Filtrar pagamentos por período" className="min-w-0 flex-1 sm:flex-none" nowrapPresets />
         {hasFilters && <button type="button" onClick={clearFilters} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-slate-600 hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Limpar filtros<X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
       </div>
-      <p className="text-xs text-slate-500">Filtros aplicados aos registros carregados.</p>
+      <p className="text-sm text-slate-500">Filtros aplicados aos registros carregados.</p>
     </div>
 
     <AnimatePresence initial={false}>
       {filtersOpen && <motion.div initial={reduceMotion ? false : { opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={reduceMotion ? undefined : { opacity: 0, height: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }} className="overflow-hidden border-b border-slate-100">
-        <div className="grid gap-3 px-4 py-4 sm:grid-cols-2 sm:px-6">
-          <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Situação<select value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"><option value="all">Todas as situações</option>{[...new Set(items.map((item) => item.status))].map((value) => <option key={value} value={value}>{billingPaymentStatusLabel(value) ?? value}</option>)}</select></label>
-          <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Forma de pagamento<select value={method} onChange={(event) => setMethod(event.target.value)} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"><option value="all">Todas as formas</option>{[...new Set(items.map((item) => item.paymentMethod))].map((value) => <option key={value} value={value}>{billingPaymentMethodLabel(value) ?? value}</option>)}</select></label>
+        <div className="grid gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
+          <label className="grid gap-1.5 text-sm font-semibold text-slate-600">Situação<select value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"><option value="all">Todas as situações</option>{[...new Set(items.map((item) => item.status))].map((value) => <option key={value} value={value}>{billingPaymentStatusLabel(value) ?? value}</option>)}</select></label>
+          <label className="grid gap-1.5 text-sm font-semibold text-slate-600">Forma de pagamento<select value={method} onChange={(event) => setMethod(event.target.value)} className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"><option value="all">Todas as formas</option>{[...new Set(items.map((item) => item.paymentMethod))].map((value) => <option key={value} value={value}>{billingPaymentMethodLabel(value) ?? value}</option>)}</select></label>
         </div>
       </motion.div>}
     </AnimatePresence>
@@ -188,7 +188,7 @@ export function BillingLedger({ accessToken, organizationId }: { accessToken: st
     {!isLoading && !snapshot.error && filteredItems.length === 0 && <EmptyLedger kind={kind} filtered={hasFilters && items.length > 0} onClear={clearFilters} />}
 
     {filteredItems.length > 0 && <div className="min-w-0">
-      <div className="hidden overflow-x-auto sm:block"><table className="w-full min-w-[780px] text-left"><thead><tr className="bg-white text-[11px] font-semibold uppercase tracking-wide text-slate-400"><th className="py-3 pl-5 pr-3">Data</th><th className="px-3 py-3">Descrição</th><th className="px-3 py-3">Forma</th><th className="px-3 py-3">Situação</th><th className="px-3 py-3 text-right">Valor</th><th className="py-3 pl-3 pr-5 text-right">Documentos</th></tr></thead><tbody>{filteredItems.map((item) => <DesktopLedgerRecord key={item.id} item={item} />)}</tbody></table></div>
+      <div className="hidden min-w-0 overflow-x-auto sm:block"><table className="w-full min-w-[900px] text-left"><thead><tr className="bg-white text-xs font-semibold uppercase tracking-wide text-slate-400"><th className="py-4 pl-6 pr-3">Data</th><th className="px-3 py-4">Descrição</th><th className="px-3 py-4">Forma</th><th className="px-3 py-4">Situação</th><th className="px-3 py-4 text-right">Valor</th><th className="py-4 pl-3 pr-6 text-right">Documentos</th></tr></thead><tbody>{filteredItems.map((item) => <DesktopLedgerRecord key={item.id} item={item} />)}</tbody></table></div>
       <div className="divide-y divide-slate-100 sm:hidden">{filteredItems.map((item) => <MobileLedgerRecord key={item.id} item={item} />)}</div>
     </div>}
 
