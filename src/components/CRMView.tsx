@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import {
   TrendingUp,
   DollarSign,
@@ -7,7 +7,6 @@ import {
   Layers,
   Sparkles,
   ShieldCheck,
-  CheckCircle2,
   Share2,
   BarChart3,
 } from "lucide-react";
@@ -22,7 +21,6 @@ import {
 import { CRMFilterBar, DateFilterPreset } from "./crm/CRMFilterBar";
 import { CRMKanbanView } from "./crm/CRMKanbanView";
 import { CRMListView } from "./crm/CRMListView";
-import { CRMGanttView } from "./crm/CRMGanttView";
 import { CRMTagManagerModal } from "./crm/CRMTagManagerModal";
 import { CRMColumnManagerModal } from "./crm/CRMColumnManagerModal";
 import { CRMDealDetailModal } from "./crm/CRMDealDetailModal";
@@ -31,6 +29,7 @@ import { CRMIntegrationsTab } from "./crm/CRMIntegrationsTab";
 import { CRMMetricsTab } from "./crm/CRMMetricsTab";
 import { CRMShareModal } from "./crm/CRMShareModal";
 import { CRMImportExportModal } from "./crm/CRMImportExportModal";
+import { showDashboardMessageToast } from "../dashboard/toasts";
 
 interface CRMViewProps {
   salespeople?: Salesperson[];
@@ -41,7 +40,7 @@ export function CRMView({ salespeople }: CRMViewProps) {
   const [activeTab, setActiveTab] = useState<"pipeline" | "integrations" | "metrics">("pipeline");
 
   // View Mode: Kanban, List, Gantt
-  const [viewMode, setViewMode] = useState<"kanban" | "lista" | "gantt">("kanban");
+  const [viewMode, setViewMode] = useState<"kanban" | "lista">("kanban");
 
   // CRM Data State
   const [deals, setDeals] = useState<CRMDeal[]>(INITIAL_DEALS);
@@ -60,6 +59,7 @@ export function CRMView({ salespeople }: CRMViewProps) {
 
   // Modals State
   const [selectedDealForDetail, setSelectedDealForDetail] = useState<CRMDeal | null>(null);
+  const [startDealInEditMode, setStartDealInEditMode] = useState(false);
   const [dealToShare, setDealToShare] = useState<CRMDeal | null>(null);
   const [isNewDealModalOpen, setIsNewDealModalOpen] = useState(false);
   const [newDealDefaultStage, setNewDealDefaultStage] = useState<string | null>(null);
@@ -107,15 +107,7 @@ export function CRMView({ salespeople }: CRMViewProps) {
     }
   }, [selectedDealForDetail]);
 
-  // Toast Notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3000);
-  };
+  const showToast = (msg: string) => showDashboardMessageToast(msg);
 
   // Salespeople dynamic list
   const salespeopleList = useMemo(() => {
@@ -131,13 +123,12 @@ export function CRMView({ salespeople }: CRMViewProps) {
   // Active filters count
   const activeFiltersCount = useMemo(() => {
     let count = 0;
-    if (searchQuery.trim()) count++;
     if (selectedSalesperson !== "todos") count++;
     if (datePreset !== "todas") count++;
     if (selectedPriority !== "todas") count++;
     if (selectedTag !== "todas") count++;
     return count;
-  }, [searchQuery, selectedSalesperson, datePreset, selectedPriority, selectedTag]);
+  }, [selectedSalesperson, datePreset, selectedPriority, selectedTag]);
 
   // Reset Filters
   const handleResetFilters = () => {
@@ -193,12 +184,6 @@ export function CRMView({ salespeople }: CRMViewProps) {
         const dealDate = new Date(deal.expectedCloseDate + "T12:00:00");
         const oneWeekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
         if (dealDate < now || dealDate > oneWeekAhead) {
-          return false;
-        }
-      } else if (datePreset === "mes") {
-        const dealDate = new Date(deal.expectedCloseDate + "T12:00:00");
-        const oneMonthAhead = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-        if (dealDate < now || dealDate > oneMonthAhead) {
           return false;
         }
       } else if (datePreset === "proximos30") {
@@ -451,21 +436,6 @@ export function CRMView({ salespeople }: CRMViewProps) {
 
   return (
     <div className="space-y-5 font-sans pb-12">
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center space-x-2 text-xs font-bold border border-slate-700"
-          >
-            <CheckCircle2 className="w-4 h-4 text-[#00a83e]" />
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Alternador Principal: Funil Comercial vs Integração CRM vs Métricas */}
       <div className="flex items-center space-x-2 border-b border-slate-200/80 pb-1 overflow-x-auto scrollbar-none shrink-0">
         <button
@@ -511,7 +481,7 @@ export function CRMView({ salespeople }: CRMViewProps) {
       {/* Conteúdo da Aba */}
       {activeTab === "pipeline" && (
         <div className="space-y-4">
-          {/* Barra de Filtros Completa */}
+          {/* Barra do funil e filtros */}
           <CRMFilterBar
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
@@ -551,8 +521,17 @@ export function CRMView({ salespeople }: CRMViewProps) {
               deals={filteredDeals}
               availableTags={tags}
               salespeople={salespeople}
-              onOpenDealDetail={(deal) => setSelectedDealForDetail(deal)}
+              onOpenDealDetail={(deal, startEditing) => {
+                setStartDealInEditMode(Boolean(startEditing));
+                setSelectedDealForDetail(deal);
+              }}
               onAdvanceStage={handleAdvanceStage}
+              onDeleteDeal={(dealId) => {
+                const deal = deals.find((item) => item.id === dealId);
+                if (deal && window.confirm(`Excluir o negócio "${deal.title}"?`)) {
+                  handleDeleteDeal(dealId);
+                }
+              }}
               onSetStage={handleSetStage}
               onOpenAddColumnModal={() => setIsColumnManagerOpen(true)}
               onOpenNewDealModalWithStage={(stageKey) => {
@@ -577,14 +556,6 @@ export function CRMView({ salespeople }: CRMViewProps) {
             />
           )}
 
-          {viewMode === "gantt" && (
-            <CRMGanttView
-              deals={filteredDeals}
-              columns={columns}
-              availableTags={tags}
-              onOpenDealDetail={(deal) => setSelectedDealForDetail(deal)}
-            />
-          )}
         </div>
       )}
 
@@ -614,7 +585,11 @@ export function CRMView({ salespeople }: CRMViewProps) {
           <CRMDealDetailModal
             deal={selectedDealForDetail}
             isOpen={Boolean(selectedDealForDetail)}
-            onClose={() => setSelectedDealForDetail(null)}
+            startInEditMode={startDealInEditMode}
+            onClose={() => {
+              setSelectedDealForDetail(null);
+              setStartDealInEditMode(false);
+            }}
             columns={columns}
             availableTags={tags}
             onSaveDeal={handleSaveDeal}

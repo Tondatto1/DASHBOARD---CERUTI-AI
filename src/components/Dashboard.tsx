@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LogOut,
   Plus,
@@ -25,16 +25,39 @@ import {
   MessageCircle,
   Mail,
   Menu,
+  LockKeyhole,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
-import { Salesperson, PlanInfo, ChatMessage } from "../types";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { Salesperson } from "../types";
 import { Logo } from "./Logo";
 import Prism from "./Prism";
 import { Overview } from "./Overview";
-import { SellerMonitoring } from "./SellerMonitoring";
-import { CalendarView } from "./CalendarView";
-import { CRMView } from "./CRMView";
+const SellerMonitoring = React.lazy(() => import("./SellerMonitoring").then((module) => ({ default: module.SellerMonitoring })));
+const CalendarView = React.lazy(() => import("./CalendarView").then((module) => ({ default: module.CalendarView })));
+const CRMServerView = React.lazy(() => import("./crm/CRMServerView").then((module) => ({ default: module.CRMServerView })));
 import { PlansView } from "./PlansView";
+import { AdditionalLicensePurchaseDialog } from "./AdditionalLicensePurchaseDialog";
+import { TeamAccessPanel } from "./TeamAccessPanel";
+import { SellerTeamPanel } from "./SellerTeamPanel";
+import { DashboardModal } from "./DashboardModal";
+import { CommercialFeatureGate } from "./CommercialFeatureGate";
+import { getDashboardOverview, type DashboardOverview, type DashboardOverviewSelection, type DashboardSession } from "../auth/api";
+import { dashboardSidebarIdentity, whatsappStatusLabel } from "../auth/session";
+import { overviewErrorState } from "../dashboard/overview";
+import { capacityDisplayState } from "../dashboard/capacity";
+import { handleDialogKeydown, restoreOpenerFocus } from "../dashboard/team-interactions";
+import { createDashboardEventStream, dispatchDashboardSseEvent, invalidateDashboardQueries, subscribeDashboardInvalidation } from "../dashboard/events";
+import { dashboardKeys, dashboardKeysInclude } from "../dashboard/keys";
+import { dashboardDataCache } from "../dashboard/cache";
+import { formatPhoneE164 } from "../dashboard/phone-format";
+import type { DashboardMonitoringPeriod } from "../dashboard/monitoring";
+import { commercialFeatureNavigation, resolveCommercialFeatureClick, type CommercialFeatureNavigationItem } from "../dashboard/commercial-features";
+import { canAccessDashboardTab, dashboardTabQueryValue, initialDashboardTab, initialRestrictedDashboardTab } from "../dashboard/navigation";
+import { isOrganizationOwner } from "../dashboard/role-scope";
+import { isSeatExpansionFeatureEnabled } from "../dashboard/additional-license-purchase";
+import { parseOAuthCallback } from "../calendar/oauth-callback";
+import { canLoadDashboardOperationalData, dashboardAccessDisposition, restrictDashboardNavigation } from "../dashboard/recovery-access";
+import { RestrictedDashboard, RestrictedDashboardContent } from "./RestrictedDashboard";
 
 const COUNTRIES = [
   { code: "+55", flag: "br", name: "Brasil" },
@@ -58,329 +81,58 @@ const COUNTRIES = [
   { code: "+64", flag: "nz", name: "Nova Zelândia" },
 ];
 
-const MOCK_PLAN: PlanInfo = {
-  name: "Plano Semestral",
-  maxAccesses: 30,
-};
-
-const MOCK_HISTORY_1: ChatMessage[] = [
-  { id: '1', sender: 'user', text: 'Bom dia! Gostaria de uma cotação.', timestamp: '10:30' },
-  { id: '2', sender: 'agent', text: 'Olá! Bom dia. Claro, sobre qual produto?', timestamp: '10:31' },
-  { id: '3', sender: 'user', text: 'Do plano anual.', timestamp: '10:35' },
-  { id: '4', sender: 'agent', text: 'O plano anual fica por R$ 999 à vista.', timestamp: '10:36' },
-];
-
-const MOCK_HISTORY_2: ChatMessage[] = [
-  { id: '1', sender: 'user', text: 'Ok, vou verificar e retorno.', timestamp: '18:40' },
-  { id: '2', sender: 'agent', text: 'Fico à disposição!', timestamp: '18:45' }
-];
-
-const INITIAL_SALESPEOPLE: Salesperson[] = [
-  {
-    id: "1",
-    name: "João Silva",
-    whatsapp: "+55 11 98765-4321",
-    status: "Ativo",
-    messageCount: 145,
-    lastConversation: "Hoje, 10:36",
-    plansGeneratedMonth: 82,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "2",
-    name: "Maria Oliveira",
-    whatsapp: "+55 11 91234-5678",
-    status: "Ativo",
-    messageCount: 118,
-    lastConversation: "Hoje, 11:20",
-    plansGeneratedMonth: 66,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: {
-      status: "connected",
-      provider: "google",
-      email: "maria.oliveira@ceruti.com.br",
-      connectedAt: "Ontem, 14:20",
-      lastSync: "Há 15 min",
-    },
-  },
-  {
-    id: "3",
-    name: "Carlos Sousa",
-    whatsapp: "+55 21 99999-8888",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "4",
-    name: "Beatriz Santos",
-    whatsapp: "+55 11 97654-3210",
-    status: "Ativo",
-    messageCount: 94,
-    lastConversation: "Hoje, 09:45",
-    plansGeneratedMonth: 54,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "beatriz.santos@ceruti.com.br" },
-  },
-  {
-    id: "5",
-    name: "Lucas Ferreira",
-    whatsapp: "+55 31 98877-6655",
-    status: "Ativo",
-    messageCount: 132,
-    lastConversation: "Hoje, 12:15",
-    plansGeneratedMonth: 71,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "6",
-    name: "Juliana Costa",
-    whatsapp: "+55 41 99123-4567",
-    status: "Ativo",
-    messageCount: 87,
-    lastConversation: "Ontem, 16:30",
-    plansGeneratedMonth: 48,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "7",
-    name: "Rodrigo Almeida",
-    whatsapp: "+55 51 98456-7890",
-    status: "Ativo",
-    messageCount: 105,
-    lastConversation: "Hoje, 08:50",
-    plansGeneratedMonth: 62,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "rodrigo.almeida@ceruti.com.br" },
-  },
-  {
-    id: "8",
-    name: "Fernanda Lima",
-    whatsapp: "+55 61 99876-5432",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "9",
-    name: "Gabriel Martins",
-    whatsapp: "+55 19 98111-2233",
-    status: "Ativo",
-    messageCount: 76,
-    lastConversation: "Ontem, 17:40",
-    plansGeneratedMonth: 39,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "10",
-    name: "Larissa Rocha",
-    whatsapp: "+55 81 99222-3344",
-    status: "Ativo",
-    messageCount: 120,
-    lastConversation: "Hoje, 11:55",
-    plansGeneratedMonth: 68,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "11",
-    name: "Matheus Ribeiro",
-    whatsapp: "+55 71 98333-4455",
-    status: "Ativo",
-    messageCount: 64,
-    lastConversation: "Ontem, 14:10",
-    plansGeneratedMonth: 32,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "12",
-    name: "Camila Carvalho",
-    whatsapp: "+55 48 99444-5566",
-    status: "Ativo",
-    messageCount: 98,
-    lastConversation: "Hoje, 10:12",
-    plansGeneratedMonth: 58,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "camila.carvalho@ceruti.com.br" },
-  },
-  {
-    id: "13",
-    name: "Bruno Henrique",
-    whatsapp: "+55 85 98555-6677",
-    status: "Ativo",
-    messageCount: 112,
-    lastConversation: "Hoje, 09:30",
-    plansGeneratedMonth: 64,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "14",
-    name: "Amanda Duarte",
-    whatsapp: "+55 27 99666-7788",
-    status: "Ativo",
-    messageCount: 83,
-    lastConversation: "Ontem, 19:20",
-    plansGeneratedMonth: 45,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "15",
-    name: "Thiago Mendes",
-    whatsapp: "+55 62 98777-8899",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "16",
-    name: "Letícia Ramos",
-    whatsapp: "+55 11 97888-9900",
-    status: "Ativo",
-    messageCount: 150,
-    lastConversation: "Hoje, 12:05",
-    plansGeneratedMonth: 88,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "leticia.ramos@ceruti.com.br" },
-  },
-  {
-    id: "17",
-    name: "Rafael Barbosa",
-    whatsapp: "+55 21 98999-0011",
-    status: "Ativo",
-    messageCount: 91,
-    lastConversation: "Ontem, 18:15",
-    plansGeneratedMonth: 52,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "18",
-    name: "Patrícia Gomes",
-    whatsapp: "+55 31 99000-1122",
-    status: "Ativo",
-    messageCount: 78,
-    lastConversation: "Ontem, 15:40",
-    plansGeneratedMonth: 41,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "19",
-    name: "Diego Farias",
-    whatsapp: "+55 41 98112-2334",
-    status: "Ativo",
-    messageCount: 109,
-    lastConversation: "Hoje, 11:10",
-    plansGeneratedMonth: 60,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "20",
-    name: "Vanessa Pires",
-    whatsapp: "+55 51 99223-3445",
-    status: "Ativo",
-    messageCount: 68,
-    lastConversation: "Ontem, 13:50",
-    plansGeneratedMonth: 35,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "21",
-    name: "Eduardo Moreira",
-    whatsapp: "+55 61 98334-4556",
-    status: "Ativo",
-    messageCount: 125,
-    lastConversation: "Hoje, 10:50",
-    plansGeneratedMonth: 74,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "connected", provider: "google", email: "eduardo.moreira@ceruti.com.br" },
-  },
-  {
-    id: "22",
-    name: "Priscila Nogueira",
-    whatsapp: "+55 19 99445-5667",
-    status: "Ativo",
-    messageCount: 0,
-    lastConversation: "Sem registros",
-    plansGeneratedMonth: 0,
-    history24h: [],
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "23",
-    name: "Felipe Castro",
-    whatsapp: "+55 81 98556-6778",
-    status: "Ativo",
-    messageCount: 95,
-    lastConversation: "Hoje, 09:15",
-    plansGeneratedMonth: 55,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "24",
-    name: "Tatiana Azevedo",
-    whatsapp: "+55 71 99667-7889",
-    status: "Ativo",
-    messageCount: 102,
-    lastConversation: "Hoje, 11:40",
-    plansGeneratedMonth: 61,
-    history24h: MOCK_HISTORY_2,
-    calendarIntegration: { status: "disconnected" },
-  },
-  {
-    id: "25",
-    name: "Vinícius Cardoso",
-    whatsapp: "+55 48 98778-8990",
-    status: "Ativo",
-    messageCount: 88,
-    lastConversation: "Ontem, 17:05",
-    plansGeneratedMonth: 49,
-    history24h: MOCK_HISTORY_1,
-    calendarIntegration: { status: "connected", provider: "google", email: "vinicius.cardoso@ceruti.com.br" },
-  },
-];
-
-export function generateSalespersonEmail(name: string): string {
-  const normalized = name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, "")
-    .trim()
-    .replace(/\s+/g, ".");
-  return `${normalized || "colaborador"}@ceruti.com.br`;
+function useDelayedFetching(fetching: boolean, delayMs = 180) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!fetching) { setVisible(false); return undefined; }
+    const timer = window.setTimeout(() => setVisible(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs, fetching]);
+  return visible;
 }
-
-const INITIAL_SALESPEOPLE_WITH_EMAILS: Salesperson[] = INITIAL_SALESPEOPLE.map((s) => ({
-  ...s,
-  email: s.email || s.calendarIntegration?.email || generateSalespersonEmail(s.name),
-}));
 
 interface DashboardProps {
+  accessToken: string;
+  session: DashboardSession;
   onLogout: () => void;
+  onRefreshSession: () => Promise<DashboardSession>;
+  onInitialDashboardDataReady?: () => void;
 }
 
-export function Dashboard({ onLogout }: DashboardProps) {
-  const [salespeople, setSalespeople] = useState<Salesperson[]>(INITIAL_SALESPEOPLE_WITH_EMAILS);
+export function Dashboard(props: DashboardProps) {
+  const disposition = dashboardAccessDisposition(props.session.organization.dashboardAccessMode, props.session.organization.roles);
+  useEffect(() => {
+    if (disposition !== "operational") props.onInitialDashboardDataReady?.();
+  }, [disposition, props.onInitialDashboardDataReady]);
+  if (disposition === "denied") {
+    return <RestrictedDashboard accessToken={props.accessToken} session={props.session} onLogout={props.onLogout} onRefreshSession={props.onRefreshSession} />;
+  }
+  return <DashboardExperience {...props} restrictedMode={disposition !== "operational"} />;
+}
+
+function DashboardExperience({ accessToken, session, onLogout, onRefreshSession, onInitialDashboardDataReady, restrictedMode = false }: DashboardProps & { restrictedMode?: boolean }) {
+  const isOwner = isOrganizationOwner(session.organization.roles);
+  const seatExpansionEnabled = isOwner && isSeatExpansionFeatureEnabled(import.meta.env as Record<string, string | undefined>);
+  const dashboardRole = isOwner ? 'OWNER' : 'SELLER';
+  const overviewScope = `${dashboardRole}:${session.organization.membershipId}`;
+  const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
+  const [plansPeriod, setPlansPeriod] = useState<DashboardOverviewSelection>("7d");
+  const [usagePeriod, setUsagePeriod] = useState<DashboardOverviewSelection>("7d");
+  const [monitoringPeriod, setMonitoringPeriod] = useState<DashboardMonitoringPeriod>("7d");
+  const [plansResult, setPlansResult] = useState<{ organizationId: string; scope: string; data: DashboardOverview } | null>(() => {
+    const data = dashboardDataCache.getSnapshot<DashboardOverview>(dashboardKeys.overviewPlans(session.organization.id, '7d', overviewScope)).data;
+    return data ? { organizationId: session.organization.id, scope: overviewScope, data } : null;
+  });
+  const [usageResult, setUsageResult] = useState<{ organizationId: string; scope: string; data: DashboardOverview } | null>(() => {
+    const data = dashboardDataCache.getSnapshot<DashboardOverview>(dashboardKeys.overviewUsage(session.organization.id, '7d', overviewScope)).data;
+    return data ? { organizationId: session.organization.id, scope: overviewScope, data } : null;
+  });
+  const [plansFetching, setPlansFetching] = useState(false);
+  const [usageFetching, setUsageFetching] = useState(false);
+  const [plansError, setPlansError] = useState<ReturnType<typeof overviewErrorState> | null>(null);
+  const [usageError, setUsageError] = useState<ReturnType<typeof overviewErrorState> | null>(null);
+  const [overviewReloadKey, setOverviewReloadKey] = useState(0);
+  const initialOverviewResolved = useRef(false);
   const [newEmail, setNewEmail] = useState("");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -403,25 +155,54 @@ export function Dashboard({ onLogout }: DashboardProps) {
   };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isAdditionalLicenseDialogOpen, setIsAdditionalLicenseDialogOpen] = useState(false);
   const [isDDIDropdownOpen, setIsDDIDropdownOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDDI, setNewDDI] = useState("+55");
   const [newWhatsapp, setNewWhatsapp] = useState("");
-  const [activeTab, setActiveTab] = useState<'visao-geral' | 'equipe' | 'monitoramento' | 'calendario' | 'crm' | 'planos'>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('deal') || params.get('tab') === 'crm') return 'crm';
-        if (params.get('tab') === 'planos') return 'planos';
-        if (params.get('tab') === 'monitoramento') return 'monitoramento';
-        if (params.get('tab') === 'calendario') return 'calendario';
-        if (params.get('tab') === 'equipe') return 'equipe';
-      } catch {
-        // ignore
-      }
-    }
-    return 'visao-geral';
-  });
+  const [activeTab, setActiveTab] = useState<'visao-geral' | 'equipe' | 'monitoramento' | 'calendario' | 'crm' | 'planos'>(() =>
+    typeof window === 'undefined' ? 'visao-geral' : restrictedMode
+      ? initialRestrictedDashboardTab(window.location.search, session.organization.roles)
+      : initialDashboardTab(window.location.search, session.organization.capabilities ?? {}, session.organization.roles));
+  const lastUrlTabRef = useRef(activeTab);
+  const [lockedFeature, setLockedFeature] = useState<CommercialFeatureNavigationItem | null>(null);
+  const previousOrganizationIdRef = useRef(session.organization.id);
+  useEffect(() => {
+    if (session.organization.capabilities?.automaticScheduling === true) return;
+    const callback = parseOAuthCallback(window.location.href);
+    if (callback) window.history.replaceState(window.history.state, '', callback.cleanUrl);
+  }, [session.organization.capabilities?.automaticScheduling, session.organization.id]);
+  useEffect(() => {
+    if (previousOrganizationIdRef.current === session.organization.id) return;
+    previousOrganizationIdRef.current = session.organization.id;
+    setLockedFeature(null);
+    setIsAdditionalLicenseDialogOpen(false);
+    if (activeTab === 'calendario' || activeTab === 'crm') setActiveTab('visao-geral');
+  }, [activeTab, session.organization.id]);
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextTab = restrictedMode
+        ? initialRestrictedDashboardTab(window.location.search, session.organization.roles)
+        : initialDashboardTab(window.location.search, session.organization.capabilities ?? {}, session.organization.roles);
+      lastUrlTabRef.current = nextTab;
+      setLockedFeature(null);
+      setActiveTab(nextTab);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [restrictedMode, session.organization.capabilities, session.organization.roles]);
+  useEffect(() => {
+    if (!canAccessDashboardTab(activeTab, session.organization.roles)) setActiveTab('visao-geral');
+  }, [activeTab, session.organization.roles]);
+  useEffect(() => {
+    if (lastUrlTabRef.current === activeTab) return;
+    lastUrlTabRef.current = activeTab;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', dashboardTabQueryValue(activeTab));
+    if (activeTab !== 'crm') url.searchParams.delete('deal');
+    window.history.pushState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [activeTab]);
+  const previousTabRef = useRef(activeTab);
   const [historyModalPerson, setHistoryModalPerson] = useState<Salesperson | null>(null);
   const [openActionDropdownId, setOpenActionDropdownId] = useState<string | null>(null);
   const [editingWhatsappPerson, setEditingWhatsappPerson] = useState<Salesperson | null>(null);
@@ -433,6 +214,62 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [isEditDDIDropdownOpen, setIsEditDDIDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [teamAddRequest, setTeamAddRequest] = useState(0);
+  const [consumedTeamAddRequest, setConsumedTeamAddRequest] = useState(0);
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
+  const mobileDrawerOpener = useRef<HTMLElement | null>(null);
+  const drawerWasOpen = useRef(false);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (activeTab !== 'equipe') setConsumedTeamAddRequest(teamAddRequest);
+  }, [activeTab, teamAddRequest]);
+
+  useEffect(() => {
+    if (!isMobileDrawerOpen) return undefined;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+    };
+  }, [isMobileDrawerOpen]);
+
+  useEffect(() => {
+    if (isMobileDrawerOpen) {
+      drawerWasOpen.current = true;
+      const frame = requestAnimationFrame(() => {
+        mobileDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (drawerWasOpen.current) {
+      drawerWasOpen.current = false;
+      restoreOpenerFocus(mobileDrawerOpener.current);
+      mobileDrawerOpener.current = null;
+    }
+    return undefined;
+  }, [isMobileDrawerOpen]);
+
+  useEffect(() => {
+    if (restrictedMode) {
+      setIsModalOpen(false);
+      setIsDDIDropdownOpen(false);
+      setEditingWhatsappPerson(null);
+      setEditingEmailPerson(null);
+      setDeletingPerson(null);
+      setHistoryModalPerson(null);
+      setLockedFeature(null);
+      setOpenActionDropdownId(null);
+    }
+  }, [restrictedMode]);
+
+  function openAdditionalLicensePurchase() {
+    if (!seatExpansionEnabled) return;
+    setIsAdditionalLicenseDialogOpen(true);
+  }
 
   const filteredSalespeople = salespeople.filter((s) => {
     const q = searchQuery.toLowerCase().trim();
@@ -444,8 +281,127 @@ export function Dashboard({ onLogout }: DashboardProps) {
     );
   });
 
-  const activeCount = salespeople.filter((s) => s.status === "Ativo").length;
-  const usagePercentage = (activeCount / MOCK_PLAN.maxAccesses) * 100;
+  useEffect(() => {
+    if (!canLoadDashboardOperationalData(session.organization.dashboardAccessMode)) return undefined;
+    const organizationId = session.organization.id;
+    const unsubscribe = subscribeDashboardInvalidation((event, keys) => {
+      if (event.organizationId === organizationId && dashboardKeysInclude(keys, dashboardKeys.overview(organizationId))) {
+        setOverviewReloadKey((value) => value + 1);
+      }
+    });
+    const stream = createDashboardEventStream({
+      accessToken,
+      organizationId,
+      onInvalidate: (event) => { dispatchDashboardSseEvent(organizationId, event); },
+      onConnected: () => invalidateDashboardQueries(organizationId, ['overview', 'team', 'monitoring'], 'RECONNECTED'),
+    });
+    stream.start();
+    return () => {
+      unsubscribe();
+      stream.close();
+    };
+  }, [accessToken, restrictedMode, session.organization.dashboardAccessMode, session.organization.id]);
+
+  useEffect(() => {
+    if (restrictedMode || !canLoadDashboardOperationalData(session.organization.dashboardAccessMode)) return undefined;
+    if (activeTab !== 'visao-geral') return undefined;
+    return dashboardDataCache.watch(dashboardKeys.overview(session.organization.id));
+  }, [activeTab, restrictedMode, session.organization.dashboardAccessMode, session.organization.id]);
+
+  useEffect(() => {
+    if (restrictedMode || !canLoadDashboardOperationalData(session.organization.dashboardAccessMode)) {
+      previousTabRef.current = activeTab;
+      return;
+    }
+    if (activeTab === 'visao-geral' && previousTabRef.current !== 'visao-geral') {
+      const organizationId = session.organization.id;
+      if (dashboardDataCache.isStale(dashboardKeys.overviewPlans(organizationId, plansPeriod, overviewScope))
+        || dashboardDataCache.isStale(dashboardKeys.overviewUsage(organizationId, usagePeriod, overviewScope))) {
+        setOverviewReloadKey((value) => value + 1);
+      }
+    }
+    previousTabRef.current = activeTab;
+  }, [activeTab, overviewScope, plansPeriod, restrictedMode, session.organization.dashboardAccessMode, session.organization.id, usagePeriod]);
+
+  useEffect(() => {
+    if (restrictedMode || !canLoadDashboardOperationalData(session.organization.dashboardAccessMode)) {
+      onInitialDashboardDataReady?.();
+      return undefined;
+    }
+    let cancelled = false;
+    const organizationId = session.organization.id;
+    const key = dashboardKeys.overviewPlans(organizationId, plansPeriod, overviewScope);
+    const cached = dashboardDataCache.getSnapshot<DashboardOverview>(key).data;
+    if (cached) setPlansResult({ organizationId, scope: overviewScope, data: cached });
+    setPlansError(null);
+    setPlansFetching(dashboardDataCache.isStale(key));
+    void dashboardDataCache.fetch(key, () => getDashboardOverview(accessToken, organizationId, plansPeriod, { role: dashboardRole, membershipId: session.organization.membershipId }), false,
+      dashboardKeys.overviewRequest(organizationId, plansPeriod, overviewScope)).then((data) => {
+      if (cancelled) return;
+      setPlansResult({ organizationId, scope: overviewScope, data });
+      setPlansFetching(false);
+      if (!initialOverviewResolved.current) { initialOverviewResolved.current = true; onInitialDashboardDataReady?.(); }
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setPlansFetching(false);
+      setPlansError(overviewErrorState(error));
+      if (!initialOverviewResolved.current) { initialOverviewResolved.current = true; onInitialDashboardDataReady?.(); }
+    });
+    return () => { cancelled = true; };
+  }, [accessToken, dashboardRole, onInitialDashboardDataReady, overviewReloadKey, overviewScope, plansPeriod, restrictedMode, session.organization.dashboardAccessMode, session.organization.id, session.organization.membershipId]);
+
+  useEffect(() => {
+    if (restrictedMode || !canLoadDashboardOperationalData(session.organization.dashboardAccessMode)) {
+      onInitialDashboardDataReady?.();
+      return undefined;
+    }
+    let cancelled = false;
+    const organizationId = session.organization.id;
+    const key = dashboardKeys.overviewUsage(organizationId, usagePeriod, overviewScope);
+    const cached = dashboardDataCache.getSnapshot<DashboardOverview>(key).data;
+    if (cached) setUsageResult({ organizationId, scope: overviewScope, data: cached });
+    setUsageError(null);
+    setUsageFetching(dashboardDataCache.isStale(key));
+    void dashboardDataCache.fetch(key, () => getDashboardOverview(accessToken, organizationId, usagePeriod, { role: dashboardRole, membershipId: session.organization.membershipId }), false,
+      dashboardKeys.overviewRequest(organizationId, usagePeriod, overviewScope)).then((data) => {
+      if (cancelled) return;
+      setUsageResult({ organizationId, scope: overviewScope, data });
+      setUsageFetching(false);
+      if (!initialOverviewResolved.current) { initialOverviewResolved.current = true; onInitialDashboardDataReady?.(); }
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setUsageFetching(false);
+      setUsageError(overviewErrorState(error));
+      if (!initialOverviewResolved.current) { initialOverviewResolved.current = true; onInitialDashboardDataReady?.(); }
+    });
+    return () => { cancelled = true; };
+  }, [accessToken, dashboardRole, onInitialDashboardDataReady, overviewReloadKey, overviewScope, restrictedMode, session.organization.dashboardAccessMode, session.organization.id, session.organization.membershipId, usagePeriod]);
+
+  const organizationId = session.organization.id;
+  const currentPlansResult = plansResult?.organizationId === organizationId && plansResult.scope === overviewScope ? plansResult.data : null;
+  const currentUsageResult = usageResult?.organizationId === organizationId && usageResult.scope === overviewScope ? usageResult.data : null;
+  const overview = currentPlansResult || currentUsageResult
+    ? {
+      ...(currentPlansResult ?? currentUsageResult)!,
+      plans: currentPlansResult?.plans ?? currentUsageResult!.plans,
+      usage: currentUsageResult?.usage ?? currentPlansResult!.usage,
+    }
+    : null;
+  const overviewStatus: "loading" | "ready" | "error" = overview ? 'ready' : plansError || usageError ? 'error' : 'loading';
+  const overviewError = plansError ?? usageError;
+  const overviewView = { status: overviewStatus, overview };
+  const showPlansRefreshing = useDelayedFetching(plansFetching);
+  const showUsageRefreshing = useDelayedFetching(usageFetching);
+  const capacityState = capacityDisplayState(overviewView.status, overviewView.overview);
+  const activeCount = capacityState.kind === "ready" ? capacityState.activeCount : null;
+  const contractedSeats = capacityState.kind === "ready" ? capacityState.contractedSeats : null;
+  const availableSeats = capacityState.kind === "ready" ? capacityState.availableSeats : null;
+  const capacityBadge = restrictedMode ? undefined : capacityState.kind === "ready"
+    ? `${capacityState.activeCount}/${capacityState.contractedSeats}`
+    : capacityState.label === "Carregando capacidade..." ? "..." : "—";
+  const whatsappLabel = whatsappStatusLabel(session);
+  const sidebarIdentity = dashboardSidebarIdentity(session);
+  const visibleTab = canAccessDashboardTab(activeTab, session.organization.roles) ? activeTab : 'visao-geral';
 
   const handleDelete = (id: string) => {
     setSalespeople(salespeople.filter((s) => s.id !== id));
@@ -460,7 +416,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const handleOpenEditEmail = (person: Salesperson) => {
     setOpenActionDropdownId(null);
     setEditingEmailPerson(person);
-    setEditEmail(person.email || generateSalespersonEmail(person.name));
+    setEditEmail(person.email || "");
   };
 
   const handleSaveEditEmail = (e: React.FormEvent) => {
@@ -537,7 +493,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
     e.preventDefault();
     if (!newName || !newWhatsapp) return;
 
-    if (activeCount >= MOCK_PLAN.maxAccesses) {
+    if (capacityState.kind !== "ready") return;
+    if (availableSeats === null || availableSeats <= 0) {
       alert("Limite de acessos do plano atingido.");
       return;
     }
@@ -545,7 +502,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     const newSalesperson: Salesperson = {
       id: Math.random().toString(36).substr(2, 9),
       name: newName,
-      email: newEmail.trim() || generateSalespersonEmail(newName),
+      email: newEmail.trim() || undefined,
       whatsapp: `${newDDI} ${newWhatsapp}`,
       status: "Ativo",
       messageCount: 0,
@@ -563,81 +520,87 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setIsDDIDropdownOpen(false);
   };
 
-  const navItems = [
-    { id: 'visao-geral' as const, label: 'Visão geral', icon: LayoutDashboard },
-    { id: 'equipe' as const, label: 'Equipe', icon: Users },
-    { id: 'monitoramento' as const, label: 'Monitoramento', icon: Activity },
-    { id: 'calendario' as const, label: 'Calendário', icon: Calendar },
-    { id: 'crm' as const, label: 'CRM', icon: Briefcase },
-    { id: 'planos' as const, label: 'Planos', icon: CreditCard },
+  const commercialNavItems = commercialFeatureNavigation(session.organization.capabilities).map((item) => ({
+    ...item,
+    icon: item.id === 'calendario' ? Calendar : Briefcase,
+    badge: undefined,
+  }));
+  const configuredNavItems = [
+    { id: 'visao-geral' as const, label: 'Visão geral', icon: LayoutDashboard, available: true, lockedMessage: undefined, badge: undefined },
+    { id: 'equipe' as const, label: 'Equipe', icon: Users, available: true, lockedMessage: undefined, badge: isOwner ? capacityBadge : undefined },
+    { id: 'monitoramento' as const, label: 'Monitoramento', icon: Activity, available: true, lockedMessage: undefined, badge: undefined },
+    ...commercialNavItems,
+    ...(isOwner ? [{ id: 'planos' as const, label: 'Planos', icon: CreditCard, available: true, lockedMessage: undefined, badge: '60% OFF' }] : []),
   ];
+  const navItems = restrictDashboardNavigation(configuredNavItems, session.organization.roles, session.organization.dashboardAccessMode);
+  const handleNavigation = (item: typeof navItems[number], closeMobileDrawer = false) => {
+    if (restrictedMode) {
+      setLockedFeature(null);
+      setActiveTab(item.id);
+    } else if (item.id === 'calendario' || item.id === 'crm') {
+      const action = resolveCommercialFeatureClick(item);
+      if (action.type === 'locked') {
+        setActiveTab(action.id);
+        setLockedFeature(item);
+      } else {
+        setLockedFeature(null);
+        setActiveTab(action.id);
+      }
+    } else {
+      setLockedFeature(null);
+      setActiveTab(item.id);
+    }
+    if (closeMobileDrawer) setIsMobileDrawerOpen(false);
+  };
 
   return (
-    <div className="bg-gray-50 flex h-screen w-full overflow-hidden text-slate-800 font-sans">
+    <div className="bg-gray-50 flex h-full min-h-0 w-full overflow-hidden text-slate-800 font-sans">
       <aside
         className={`${
           isSidebarCollapsed ? 'w-20' : 'w-64'
-        } bg-white border-r border-slate-200 flex flex-col hidden md:flex transition-[width] duration-300 ease-in-out shrink-0 select-none`}
+        } bg-white border-r border-slate-200 flex h-full min-h-0 flex-col hidden lg:flex transition-[width] duration-300 ease-in-out shrink-0 select-none overflow-x-hidden`}
       >
         {/* Top Header of Sidebar */}
         {isSidebarCollapsed ? (
-          <div className="py-4 px-2 flex flex-col items-center space-y-2 border-b border-slate-100">
+          <div className="py-4 px-2 flex flex-col items-center border-b border-slate-100">
             <Logo className="w-8 h-8 shrink-0" />
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="p-1.5 text-slate-400 hover:text-[#00a83e] hover:bg-emerald-50 rounded-lg transition-colors"
-              title="Expandir menu lateral"
-              aria-label="Expandir menu lateral"
-            >
-              <PanelLeftOpen className="w-4 h-4" />
-            </button>
           </div>
         ) : (
-          <div className="p-5 flex items-center justify-between border-b border-slate-100">
+          <div className="p-5 flex items-center border-b border-slate-100">
             <div className="flex items-center space-x-2.5">
               <Logo className="w-8 h-8 shrink-0" />
               <span className="text-xl font-bold tracking-tight text-slate-900">Ceruti</span>
             </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-              title="Recolher menu lateral"
-              aria-label="Recolher menu lateral"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
           </div>
         )}
 
         {/* Navigation Items */}
-        <nav className={`flex-1 ${isSidebarCollapsed ? 'px-2 py-4 space-y-2' : 'px-3 py-4 space-y-1'} overflow-y-auto`}>
+        <nav className={`flex-1 min-h-0 overflow-y-auto ${isSidebarCollapsed ? 'px-2 py-4 space-y-2' : 'px-3 py-4 space-y-1'} overflow-x-hidden`}>
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            
+            const isActive = visibleTab === item.id;
+
             if (isSidebarCollapsed) {
               return (
-                <div key={item.id} className="relative group flex justify-center">
+                <div key={item.id} className="flex justify-center">
                   <button
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 ${
+                    onClick={() => handleNavigation(item)}
+                    className={`w-11 h-11 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                       isActive
                         ? 'bg-emerald-50 text-[#00a83e] shadow-xs ring-1 ring-emerald-200/60'
                         : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
                     }`}
-                    aria-label={item.label}
+                    aria-label={item.available ? item.label : `${item.label}. Bloqueado. ${item.lockedMessage}`}
+                    title={item.available ? item.label : item.lockedMessage}
+                    aria-current={isActive ? 'page' : undefined}
                   >
-                    <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#00a83e]' : 'text-slate-500'}`} />
+                    <span className="relative flex items-center justify-center">
+                      <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#00a83e]' : item.available ? 'text-slate-500' : 'text-slate-400'}`} />
+                      {!item.available && <LockKeyhole aria-hidden="true" className="absolute -right-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-white p-0.5 text-slate-400" />}
+                    </span>
                   </button>
 
-                  {/* Tooltip on hover */}
-                  <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                    {item.label}
-                    <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-                  </div>
                 </div>
               );
             }
@@ -646,15 +609,18 @@ export function Dashboard({ onLogout }: DashboardProps) {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-200 active:scale-95 ${
+                onClick={() => handleNavigation(item)}
+                aria-label={item.available ? item.label : `${item.label}. Bloqueado. ${item.lockedMessage}`}
+                title={item.available ? undefined : item.lockedMessage}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   isActive
                     ? 'bg-emerald-50 text-[#00a83e] font-semibold ring-1 ring-emerald-200/50'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    : item.available ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-400 hover:bg-slate-50 hover:text-slate-500'
                 }`}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#00a83e]' : 'text-slate-500'}`} />
-                <span className="text-sm truncate">{item.label}</span>
+                <span className="min-w-0 flex-1 truncate text-left text-sm">{item.label}</span>
+                {!item.available && <LockKeyhole aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
               </button>
             );
           })}
@@ -662,40 +628,31 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
         {/* User Profile and Logout */}
         {isSidebarCollapsed ? (
-          <div className="p-3 border-t border-slate-100 flex flex-col items-center space-y-3">
-            <div className="relative group">
-              <div className="w-9 h-9 rounded-full bg-slate-200 border-2 border-white shadow-xs overflow-hidden flex items-center justify-center shrink-0 cursor-default">
-                <div className="bg-slate-400 w-full h-full flex items-center justify-center text-white text-xs font-bold">A</div>
-              </div>
-              <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                Admin &bull; Ceruti
-                <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-              </div>
+          <div className="p-3 border-t border-slate-100 flex flex-col items-center space-y-3 shrink-0 mt-auto">
+            <div className="w-9 h-9 rounded-full bg-slate-200 border-2 border-white shadow-xs overflow-hidden flex items-center justify-center shrink-0 cursor-default">
+                <div className="bg-blue-100 text-blue-700 w-full h-full flex items-center justify-center text-xs font-bold">{sidebarIdentity.initials}</div>
             </div>
-            <div className="relative group">
+            <div>
               <button
                 type="button"
                 onClick={onLogout}
                 className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
                 aria-label="Sair"
+                title="Sair"
               >
                 <LogOut className="w-4 h-4" />
               </button>
-              <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50 whitespace-nowrap top-1/2 -translate-y-1/2 flex items-center">
-                Sair
-                <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-slate-900" />
-              </div>
             </div>
           </div>
         ) : (
-          <div className="p-4 border-t border-slate-100 items-center flex justify-between">
+          <div className="p-4 border-t border-slate-100 items-center flex justify-between shrink-0 mt-auto">
             <div className="flex items-center space-x-3 min-w-0">
               <div className="w-9 h-9 rounded-full bg-slate-200 border-2 border-white shadow-xs overflow-hidden flex items-center justify-center shrink-0">
-                <div className="bg-slate-400 w-full h-full flex items-center justify-center text-white text-xs font-bold">A</div>
+                <div className="bg-blue-100 text-blue-700 w-full h-full flex items-center justify-center text-xs font-bold">{sidebarIdentity.initials}</div>
               </div>
               <div className="flex flex-col text-left min-w-0">
-                <span className="text-sm font-semibold text-slate-900 truncate">Admin</span>
-                <span className="text-xs text-slate-500 truncate">Ceruti</span>
+                <span className="text-sm font-semibold text-slate-900 truncate">{sidebarIdentity.displayName}</span>
+                <span className="text-xs text-slate-500 truncate">{sidebarIdentity.role}</span>
               </div>
             </div>
             <button
@@ -711,7 +668,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         )}
       </aside>
 
-      <main className="flex-1 flex flex-col overflow-hidden relative">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative">
         <div className="absolute top-0 left-0 w-full h-[300px] z-0 pointer-events-auto" style={{ maskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)' }}>
           <Prism
             animationType="rotate"
@@ -728,37 +685,42 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
         <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between shadow-xs shrink-0 relative z-20 transition-colors">
           {/* Mobile Header: Hamburger + Logo + Badge */}
-          <div className="flex items-center space-x-2 md:hidden">
+          <div className="min-w-0 flex items-center gap-2 lg:hidden">
             <button
               type="button"
-              onClick={() => setIsMobileDrawerOpen(true)}
-              className="p-2 -ml-1 text-slate-700 hover:text-[#00a83e] hover:bg-slate-100 rounded-xl transition-colors shrink-0"
-              aria-label="Abrir menu de navegação"
+              onClick={(event) => {
+                if (!isMobileDrawerOpen) mobileDrawerOpener.current = event.currentTarget;
+                setIsMobileDrawerOpen((open) => !open);
+              }}
+              className="min-h-11 min-w-11 flex shrink-0 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#00a83e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={isMobileDrawerOpen ? "Fechar menu de navegação" : "Abrir menu de navegação"}
+              aria-expanded={isMobileDrawerOpen}
+              aria-controls="mobile-navigation-drawer"
             >
-              <Menu className="w-5 h-5" />
+              {isMobileDrawerOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center space-x-1.5 shrink-0">
               <Logo className="w-7 h-7 shrink-0" />
-              <span className="text-base font-black tracking-tight text-slate-900 hidden xs:inline">Ceruti</span>
+              <span className="text-base font-black tracking-tight text-slate-900 hidden sm:inline">Ceruti</span>
             </div>
-            <div className="h-4 w-px bg-slate-200 mx-1 hidden xs:block" />
-            <span className="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full truncate max-w-[120px] sm:max-w-[200px]">
-              {activeTab === 'visao-geral'
-                ? 'Visão Geral'
-                : activeTab === 'equipe'
+            <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
+              <span className="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full truncate max-w-[130px] sm:max-w-[200px] whitespace-nowrap">
+              {visibleTab === 'visao-geral'
+                ? 'Visão geral'
+                : visibleTab === 'equipe'
                 ? 'Equipe'
-                : activeTab === 'monitoramento'
+                : visibleTab === 'monitoramento'
                 ? 'Monitoramento'
-                : activeTab === 'calendario'
+                : visibleTab === 'calendario'
                 ? 'Calendário'
-                : activeTab === 'planos'
+                : visibleTab === 'planos'
                 ? 'Planos'
-                : 'CRM'}
+                : 'Gestão de CRM'}
             </span>
           </div>
 
           {/* Desktop Header Title */}
-          <div className="hidden md:flex items-center space-x-3">
+          <div className="hidden lg:flex items-center space-x-3">
             <button
               type="button"
               onClick={toggleSidebar}
@@ -773,15 +735,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
               )}
             </button>
             <h1 className="text-lg font-bold text-slate-900">
-              {activeTab === 'visao-geral'
-                ? 'Visão Geral'
-                : activeTab === 'equipe'
-                ? 'Gestão de Acessos'
-                : activeTab === 'monitoramento'
-                ? 'Monitoramento Individual dos Colaboradores'
-                : activeTab === 'calendario'
-                ? 'Integração de Calendário'
-                : activeTab === 'planos'
+              {visibleTab === 'visao-geral'
+                ? 'Visão geral'
+                : visibleTab === 'equipe'
+                ? isOwner ? 'Gestão de acessos' : 'Equipe'
+                : visibleTab === 'monitoramento'
+                ? 'Monitoramento dos colaboradores'
+                : visibleTab === 'calendario'
+                ? 'Calendário'
+                : visibleTab === 'planos'
                 ? 'Planos e Assinatura'
                 : 'Gestão de CRM'}
             </h1>
@@ -789,25 +751,24 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
           {/* Header Action Buttons */}
           <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
-            {activeTab === 'equipe' && (
-              <button
-                onClick={() => setIsModalOpen(true)}
-                disabled={activeCount >= MOCK_PLAN.maxAccesses}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#00a83e] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md shadow-emerald-500/20 hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:transform-none disabled:cursor-not-allowed transition-all duration-200 active:scale-95 flex items-center space-x-1 sm:space-x-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Adicionar Colaborador</span>
-                <span className="inline sm:hidden text-xs">Novo</span>
+            {!restrictedMode && visibleTab === 'equipe' && isOwner && (
+              <button type="button" onClick={() => setTeamAddRequest((value) => value + 1)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00a83e] px-3 sm:px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#008a33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                <Plus className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Adicionar colaborador</span><span className="sm:hidden">Adicionar</span>
               </button>
             )}
-
+            {!restrictedMode && whatsappLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700" title="Status do WhatsApp">
+                <Smartphone className="h-3.5 w-3.5" />
+                {whatsappLabel}
+              </span>
+            )}
             <button
               onClick={onLogout}
-              className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors md:hidden"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500 lg:hidden"
               title="Sair da conta"
               aria-label="Sair da conta"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -815,25 +776,37 @@ export function Dashboard({ onLogout }: DashboardProps) {
         {/* Mobile Slide-Over Drawer Navigation */}
         <AnimatePresence>
           {isMobileDrawerOpen && (
-            <div className="fixed inset-0 z-50 md:hidden flex">
-              <motion.div
+            <div className="fixed inset-0 z-[var(--layer-modal)] lg:hidden flex">
+              <motion.button
+                type="button"
+                aria-label="Fechar menu de navegação"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: reduceMotion ? 0 : 0.2 }}
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+                className="fixed inset-0 cursor-default bg-slate-900/60 backdrop-blur-xs"
               />
 
               <motion.div
                 initial={{ x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
-                transition={{ type: "spring", damping: 26, stiffness: 280 }}
+                transition={reduceMotion ? { duration: 0 } : { type: "spring", damping: 26, stiffness: 280 }}
+                id="mobile-navigation-drawer"
+                ref={mobileDrawerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Menu de navegação"
+                tabIndex={-1}
+                onKeyDown={(event) => {
+                  const focusable = [...(mobileDrawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])];
+                  handleDialogKeydown(event, focusable, document.activeElement as HTMLElement | null, () => setIsMobileDrawerOpen(false));
+                }}
                 className="relative w-[300px] max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10 overflow-hidden"
               >
                 {/* Drawer Header */}
-                <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <div className="safe-area-top p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
                   <div className="flex items-center space-x-2.5">
                     <Logo className="w-8 h-8 shrink-0" />
                     <div>
@@ -841,33 +814,24 @@ export function Dashboard({ onLogout }: DashboardProps) {
                       <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">Agro CRM</span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsMobileDrawerOpen(false)}
-                    className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors"
-                    aria-label="Fechar menu"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
                 </div>
 
                 {/* User Card */}
                 <div className="p-4 bg-gradient-to-br from-emerald-50/50 to-slate-50 border-b border-slate-100">
                   <div className="flex items-center space-x-3 mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-[#00a83e] text-white font-black text-sm flex items-center justify-center shadow-xs">
-                      A
+                    <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 font-black text-sm flex items-center justify-center shadow-xs">
+                      {sidebarIdentity.initials}
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">Admin</h4>
-                      <p className="text-xs text-slate-500 truncate">AgroTech Soluções</p>
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{sidebarIdentity.displayName}</h4>
                     </div>
                   </div>
-                  <div className="bg-white border border-emerald-200/70 rounded-xl p-2.5 flex items-center justify-between text-xs shadow-2xs">
+                  {!restrictedMode && <div className="bg-white border border-emerald-200/70 rounded-xl p-2.5 flex items-center justify-between text-xs shadow-2xs">
                     <span className="font-semibold text-slate-600">Acessos ativos</span>
                     <span className="font-black text-[#00a83e] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                      {activeCount} / {MOCK_PLAN.maxAccesses}
+                      {capacityBadge}
                     </span>
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Navigation Items */}
@@ -876,34 +840,28 @@ export function Dashboard({ onLogout }: DashboardProps) {
                     Módulos
                   </span>
 
-                  {[
-                    { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
-                    { id: 'equipe', label: 'Gestão de Acessos', icon: Users, badge: `${activeCount}/${MOCK_PLAN.maxAccesses}` },
-                    { id: 'monitoramento', label: 'Monitoramento Individual', icon: Activity },
-                    { id: 'crm', label: 'Gestão de CRM', icon: Briefcase, badge: 'Pipeline' },
-                    { id: 'calendario', label: 'Integração de Calendário', icon: Calendar },
-                    { id: 'planos', label: 'Planos e Assinatura', icon: CreditCard, badge: '60% OFF' },
-                  ].map((item) => {
+                  {navItems.map((item) => {
                     const Icon = item.icon;
-                    const isActive = activeTab === item.id;
+                    const isActive = visibleTab === item.id;
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => {
-                          setActiveTab(item.id as any);
-                          setIsMobileDrawerOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between p-3 rounded-xl text-left transition-all ${
+                        onClick={() => handleNavigation(item, true)}
+                        aria-label={item.available ? item.label : `${item.label}. Bloqueado. ${item.lockedMessage}`}
+                        title={item.available ? undefined : item.lockedMessage}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`w-full min-h-11 flex items-center justify-between gap-2 p-3 rounded-xl text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                           isActive
                             ? 'bg-[#00a83e] text-white font-bold shadow-sm shadow-emerald-500/20'
-                            : 'text-slate-700 hover:bg-slate-100 font-medium'
+                            : item.available ? 'text-slate-700 hover:bg-slate-100 font-medium' : 'text-slate-400 hover:bg-slate-50 font-medium'
                         }`}
                       >
                         <div className="flex items-center space-x-3">
-                          <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-500'}`} />
+                          <Icon className={`w-5 h-5 ${isActive ? 'text-white' : item.available ? 'text-slate-500' : 'text-slate-400'}`} />
                           <span className="text-sm">{item.label}</span>
                         </div>
+                        {!item.available && <LockKeyhole aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
                         {item.badge && (
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
@@ -921,14 +879,14 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 </div>
 
                 {/* Footer */}
-                <div className="p-4 border-t border-slate-100 bg-slate-50/50">
+                <div className="safe-area-bottom p-4 border-t border-slate-100 bg-slate-50/50">
                   <button
                     type="button"
                     onClick={() => {
                       setIsMobileDrawerOpen(false);
                       onLogout();
                     }}
-                    className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl text-red-600 hover:bg-red-50 font-bold text-xs border border-red-200 transition-colors"
+                    className="w-full min-h-11 flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl text-red-600 hover:bg-red-50 font-bold text-xs border border-red-200 transition-colors"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Sair do sistema</span>
@@ -939,68 +897,56 @@ export function Dashboard({ onLogout }: DashboardProps) {
           )}
         </AnimatePresence>
 
-        {/* Mobile Native Bottom Navigation Bar */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-xl px-1 py-1 flex items-center justify-around">
-          {[
-            { id: 'visao-geral', label: 'Geral', icon: LayoutDashboard },
-            { id: 'equipe', label: 'Equipe', icon: Users },
-            { id: 'monitoramento', label: 'Monitor', icon: Activity },
-            { id: 'crm', label: 'CRM', icon: Briefcase },
-            { id: 'calendario', label: 'Agenda', icon: Calendar },
-            { id: 'planos', label: 'Planos', icon: CreditCard },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id as any)}
-                className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 min-h-[48px] rounded-xl transition-all relative ${
-                  isActive ? 'text-[#00a83e]' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <div
-                  className={`w-7 h-7 rounded-xl flex items-center justify-center transition-all ${
-                    isActive
-                      ? 'bg-emerald-50 text-[#00a83e] scale-105 shadow-2xs font-bold'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </div>
-                <span
-                  className={`text-[9.5px] leading-tight font-bold tracking-tight transition-all mt-0.5 ${
-                    isActive ? 'text-[#00a83e] font-black' : 'text-slate-500'
-                  }`}
-                >
-                  {item.label}
-                </span>
-                {isActive && (
-                  <span className="w-1 h-1 rounded-full bg-[#00a83e] mt-0.5" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8 space-y-4 sm:space-y-6 md:space-y-8 flex-1 overflow-auto flex flex-col relative z-10">
-          {activeTab === 'visao-geral' ? (
-            <Overview
-              salespeople={salespeople}
-              maxAccesses={MOCK_PLAN.maxAccesses}
-              onActivateSalesperson={(id) => {
-                setSalespeople(
-                  salespeople.map((s) => (s.id === id ? { ...s, status: 'Ativo' } : s))
-                );
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8 flex flex-col relative z-10">
+          {restrictedMode ? (
+            <RestrictedDashboardContent
+              accessToken={accessToken}
+              session={session}
+              activeTab={visibleTab}
+              onNavigateToPlans={() => {
+                const plansItem = navItems.find((item) => item.id === 'planos');
+                if (plansItem) handleNavigation(plansItem);
               }}
+              onRefreshSession={onRefreshSession}
             />
-          ) : activeTab === 'equipe' ? (
+          ) : visibleTab === 'visao-geral' ? (
+            <Overview
+              overview={overviewView.overview}
+              individualPlans={currentPlansResult}
+              individualUsage={currentUsageResult}
+              role={dashboardRole}
+              membershipId={session.organization.membershipId}
+              overviewStatus={overviewView.status}
+              overviewError={overviewError}
+              plansPeriod={plansPeriod}
+              usagePeriod={usagePeriod}
+              onPlansPeriodChange={setPlansPeriod}
+              onUsagePeriodChange={setUsagePeriod}
+              plansFetching={showPlansRefreshing}
+              usageFetching={showUsageRefreshing}
+              plansRefreshError={!!plansError}
+              usageRefreshError={!!usageError}
+              onRetry={() => setOverviewReloadKey((value) => value + 1)}
+            />
+          ) : visibleTab === 'equipe' ? (
+            isOwner ? (
             <>
+              <TeamAccessPanel
+                key={session.organization.id}
+                accessToken={accessToken}
+                organizationId={session.organization.id}
+                actorMembershipId={session.organization.membershipId}
+                activeCollaborators={activeCount}
+                openAddRequest={teamAddRequest}
+                consumedAddRequest={consumedTeamAddRequest}
+                onConsumeAddRequest={setConsumedTeamAddRequest}
+                onIncreaseSeats={seatExpansionEnabled ? openAdditionalLicensePurchase : undefined}
+              />
+              <div className="hidden">
               {/* Highlighted Quota Card (Cota de Uso) */}
-              <motion.div 
-                initial={{ opacity: 0, y: 12 }} 
-                animate={{ opacity: 1, y: 0 }} 
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className="relative overflow-hidden bg-white p-6 sm:p-7 rounded-2xl border border-emerald-100/90 shadow-sm hover:scale-105 hover:shadow-xl hover:z-10 transition-all duration-300 shrink-0 group cursor-default"
               >
@@ -1010,17 +956,12 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                   {/* Left Column: Title & active count */}
                   <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-50 text-[#00a83e] border border-emerald-200/60">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#00a83e] mr-1.5 animate-pulse" />
-                        Cota de Uso dos Acessos
-                      </span>
-                    </div>
-
                     <div className="flex flex-wrap items-baseline gap-3">
                       <h3 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-                        {activeCount}
-                        <span className="text-lg sm:text-xl font-bold text-slate-400 ml-1">/ {MOCK_PLAN.maxAccesses}</span>
+                        {capacityState.kind === "ready" ? activeCount : capacityState.label}
+                        {capacityState.kind === "ready" && (
+                          <span className="text-lg sm:text-xl font-bold text-slate-400 ml-1">/ {contractedSeats}</span>
+                        )}
                       </h3>
                       <span className="text-sm font-semibold text-slate-600">
                         colaboradores ativos
@@ -1032,7 +973,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
                   <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
                     <div className="bg-emerald-50/60 border border-emerald-200/70 rounded-xl px-4 py-2.5 text-center min-w-[90px] shadow-2xs">
                       <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700 block mb-0.5">Disponíveis</span>
-                      <span className="text-lg font-black text-[#00a83e]">{MOCK_PLAN.maxAccesses - activeCount}</span>
+                      <span className="text-lg font-black text-[#00a83e]">
+                        {capacityState.kind === "ready" ? availableSeats : "—"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1042,7 +985,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md transition-shadow duration-300 flex flex-col flex-1 overflow-visible min-h-0">
                 <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/50 shrink-0">
                   <div className="flex items-center space-x-2.5">
-                    <h4 className="font-bold text-slate-900 text-base">Colaboradores Cadastrados</h4>
+                    <h4 className="font-bold text-slate-900 text-base">Colaboradores cadastrados</h4>
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-[#00a83e] border border-emerald-200/60">
                       {filteredSalespeople.length}
                       {searchQuery.trim() && (
@@ -1209,7 +1152,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                             <span className="flex items-center space-x-2 min-w-0">
                               <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               <span className="font-mono text-xs text-slate-700 truncate group-hover:text-emerald-700">
-                                {person.email || generateSalespersonEmail(person.name)}
+                                {person.email || "Sem e-mail cadastrado"}
                               </span>
                             </span>
                             <Pencil className="w-3 h-3 text-slate-300 group-hover:text-emerald-600 shrink-0 ml-1" />
@@ -1218,7 +1161,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                           <div className="flex items-center justify-between py-1 text-slate-600">
                             <span className="flex items-center space-x-2">
                               <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="font-mono text-xs text-slate-700">{person.whatsapp}</span>
+                              <span className="font-mono text-xs text-slate-700">{formatPhoneE164(person.whatsapp) ?? person.whatsapp}</span>
                             </span>
                             <a
                               href={`https://wa.me/${person.whatsapp.replace(/\D/g, "")}`}
@@ -1327,7 +1270,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                                 >
                                   <Mail className="w-3.5 h-3.5 text-slate-400 group-hover/email:text-emerald-600 transition-colors shrink-0" />
                                   <span className="font-mono text-xs text-slate-700 group-hover/email:text-emerald-700 group-hover/email:underline underline-offset-2">
-                                    {person.email || generateSalespersonEmail(person.name)}
+                                    {person.email || "Sem e-mail cadastrado"}
                                   </span>
                                   <Pencil className="w-3 h-3 text-slate-300 opacity-0 group-hover/email:opacity-100 group-hover/email:text-emerald-600 transition-opacity shrink-0 ml-1" />
                                 </button>
@@ -1337,7 +1280,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                               <td className="px-5 sm:px-6 py-4 text-slate-600 font-mono text-xs font-medium whitespace-nowrap group-hover:text-emerald-700 transition-colors">
                                 <div className="flex items-center space-x-1.5">
                                   <Phone className="w-3 h-3 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
-                                  <span>{person.whatsapp}</span>
+                                  <span>{formatPhoneE164(person.whatsapp) ?? person.whatsapp}</span>
                                 </div>
                               </td>
 
@@ -1445,37 +1388,71 @@ export function Dashboard({ onLogout }: DashboardProps) {
                   </table>
                 </div>
               </div>
+              </div>
             </>
-          ) : activeTab === 'monitoramento' ? (
-            <SellerMonitoring salespeople={salespeople} />
-          ) : activeTab === 'calendario' ? (
-            <CalendarView
-              salespeople={salespeople}
-              onUpdateSalespersonCalendar={(salespersonId, integration) => {
-                setSalespeople(
-                  salespeople.map((s) =>
-                    s.id === salespersonId
-                      ? { ...s, calendarIntegration: integration }
-                      : s
-                  )
-                );
+            ) : <SellerTeamPanel accessToken={accessToken} session={session} />
+          ) : visibleTab === 'monitoramento' ? (
+            <React.Suspense fallback={<div role="status" aria-label="Carregando monitoramento" className="min-h-[26rem] animate-pulse rounded-xl border border-slate-200 bg-white" />}>
+              <SellerMonitoring
+                key={`${session.organization.id}:${session.organization.membershipId}:${dashboardRole}`}
+                accessToken={accessToken}
+                organizationId={session.organization.id}
+                roles={session.organization.roles}
+                currentMembershipId={session.organization.membershipId}
+                currentUserName={session.user?.name ?? 'Usuário'}
+                monitoringPeriod={monitoringPeriod}
+                onMonitoringPeriodChange={setMonitoringPeriod}
+              />
+            </React.Suspense>
+          ) : visibleTab === 'calendario' ? (
+            <CommercialFeatureGate
+              featureName="Calendário"
+              requiredPlan="Semestral"
+              allowed={session.organization.capabilities?.automaticScheduling === true}
+            >
+              <React.Suspense fallback={<div role="status" aria-label="Carregando calendário" className="ceruti-calendar-skeleton min-h-[26rem] rounded-xl border border-slate-200" />}>
+                <CalendarView
+                  key={`${session.organization.id}:${session.organization.membershipId}:${dashboardRole}`}
+                  accessToken={accessToken}
+                  organizationId={session.organization.id}
+                  currentMembershipId={session.organization.membershipId}
+                  roles={session.organization.roles}
+                  currentUserName={session.user?.name ?? 'Usuário'}
+                />
+              </React.Suspense>
+            </CommercialFeatureGate>
+          ) : visibleTab === 'planos' && isOwner ? (
+            <PlansView
+              accessToken={accessToken}
+              organizationId={session.organization.id}
+              canPurchaseLicenses={isOwner}
+              onAddLicenses={seatExpansionEnabled ? openAdditionalLicensePurchase : undefined}
+              onManageTeam={() => {
+                const teamItem = navItems.find((item) => item.id === 'equipe');
+                if (teamItem) handleNavigation(teamItem);
               }}
             />
-          ) : activeTab === 'planos' ? (
-            <PlansView currentCollaboratorCount={salespeople.length} />
           ) : (
-            <CRMView salespeople={salespeople} />
+            <CommercialFeatureGate
+              featureName="CRM"
+              requiredPlan="Anual"
+              allowed={session.organization.capabilities?.intelligentCrm === true}
+            >
+              <React.Suspense fallback={<div role="status" aria-label="Carregando CRM" className="min-h-[26rem] animate-pulse rounded-xl border border-slate-200 bg-white" />}>
+                <CRMServerView key={`${session.organization.id}:${session.organization.membershipId}:${dashboardRole}`} accessToken={accessToken} session={session} />
+              </React.Suspense>
+            </CommercialFeatureGate>
           )}
 
           {/* Versão (1.0.0) no centro inferior do dashboard */}
-          <div className="pt-6 pb-2 text-center text-xs font-medium text-slate-400 select-none">
+          <footer className="mt-auto shrink-0 pt-6 pb-2 text-center text-xs font-medium text-slate-400 select-none">
             Versão (1.0.0)
-          </div>
+          </footer>
         </div>
       </main>
 
       {/* Botão Flutuante de WhatsApp (67 99819-0294) com mensagem 'Olá, tenho uma dúvida!' */}
-      <div className="fixed bottom-20 right-4 md:bottom-5 md:right-5 z-40 flex items-center group">
+      <div className="safe-area-floating-bottom fixed right-4 md:right-5 z-40 flex items-center group">
         <a
           href="https://api.whatsapp.com/send?phone=5567998190294&text=Ol%C3%A1%2C%20tenho%20uma%20d%C3%BAvida%21"
           target="_blank"
@@ -1491,8 +1468,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* Add Modal */}
       <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        {!restrictedMode && isModalOpen && (
+          <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1546,7 +1523,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                             <span className="font-semibold">{newDDI}</span>
                           </div>
                         </button>
-                        
+
                         <AnimatePresence>
                           {isDDIDropdownOpen && (
                             <>
@@ -1605,7 +1582,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                         value={newEmail}
                         onChange={(e) => setNewEmail(e.target.value)}
                         className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200 text-slate-900 text-sm placeholder:text-slate-400"
-                        placeholder="Ex: ana.souza@ceruti.com.br"
+                        placeholder="Ex: ana.souza@exemplo.com"
                       />
                     </div>
                   </div>
@@ -1633,8 +1610,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* Edit Email Modal */}
       <AnimatePresence>
-        {editingEmailPerson && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        {!restrictedMode && editingEmailPerson && (
+          <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1680,7 +1657,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                       value={editEmail}
                       onChange={(e) => setEditEmail(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-[#00a83e] focus:border-transparent transition-all duration-200 text-slate-900 text-sm placeholder:text-slate-400"
-                      placeholder="Ex: colaborador@ceruti.com.br"
+                      placeholder="Ex: colaborador@exemplo.com"
                     />
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1.5">
@@ -1711,8 +1688,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* Edit WhatsApp Modal */}
       <AnimatePresence>
-        {editingWhatsappPerson && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        {!restrictedMode && editingWhatsappPerson && (
+          <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1860,8 +1837,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
-        {deletingPerson && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        {!restrictedMode && deletingPerson && (
+          <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1880,7 +1857,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
               </div>
               <h3 className="text-lg font-bold text-slate-900">Excluir Colaborador</h3>
               <p className="text-xs sm:text-sm text-slate-500 mt-2">
-                Tem certeza que deseja remover o acesso de <strong className="text-slate-800">{deletingPerson.name}</strong> ({deletingPerson.whatsapp})?
+                Tem certeza que deseja remover o acesso de <strong className="text-slate-800">{deletingPerson.name}</strong> ({formatPhoneE164(deletingPerson.whatsapp) ?? deletingPerson.whatsapp})?
               </p>
               <div className="mt-6 flex space-x-3">
                 <button
@@ -1905,8 +1882,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* History Modal */}
       <AnimatePresence>
-        {historyModalPerson && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+        {!restrictedMode && historyModalPerson && (
+          <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-4 sm:p-6">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1933,7 +1910,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 </div>
                 <div className="flex-1 min-w-0">
                    <h4 className="font-semibold text-sm leading-tight text-white truncate">{historyModalPerson.name}</h4>
-                   <span className="text-[10px] text-emerald-100 truncate block">{historyModalPerson.whatsapp}</span>
+                   <span className="text-[10px] text-emerald-100 truncate block">{formatPhoneE164(historyModalPerson.whatsapp) ?? historyModalPerson.whatsapp}</span>
                 </div>
               </div>
 
@@ -1947,8 +1924,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
                    historyModalPerson.history24h.map((msg) => (
                      <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-start' : 'justify-end'}`}>
                        <div className={`max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm relative ${
-                         msg.sender === 'user' 
-                           ? 'bg-white text-slate-800 rounded-tl-none' 
+                         msg.sender === 'user'
+                           ? 'bg-white text-slate-800 rounded-tl-none'
                            : 'bg-[#dcf8c6] text-slate-800 rounded-tr-none'
                        }`}>
                          <p className="pr-10 leading-snug">{msg.text}</p>
@@ -1958,7 +1935,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                    ))
                  )}
               </div>
-              
+
               <div className="p-2 shrink-0 bg-[#f0f0f0] flex items-center justify-center shadow-inner relative z-10">
                 <div className="bg-white rounded-full w-full py-2 px-4 shadow-sm text-xs text-slate-400">
                   Mensagem
@@ -1968,6 +1945,49 @@ export function Dashboard({ onLogout }: DashboardProps) {
           </div>
         )}
       </AnimatePresence>
+
+      {!restrictedMode && lockedFeature && (
+        <DashboardModal
+          titleId="commercial-feature-upgrade-title"
+          onClose={() => { setLockedFeature(null); setActiveTab('visao-geral'); }}
+        >
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#00a83e]">
+              <LockKeyhole aria-hidden="true" className="h-6 w-6" />
+            </div>
+            <h2 id="commercial-feature-upgrade-title" className="text-xl font-bold tracking-tight text-slate-900">
+              {isOwner ? `${lockedFeature.label} disponível em um plano superior` : `${lockedFeature.label} não está disponível nesta organização`}
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-slate-600">{isOwner ? lockedFeature.lockedMessage : 'Solicite ao Gestor da organização que habilite este recurso.'}</p>
+            {isOwner && <button
+              type="button"
+              onClick={() => { setLockedFeature(null); setActiveTab('planos'); }}
+              className="mt-7 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#00a83e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+            >
+              Aprimorar plano
+            </button>}
+            <button
+              type="button"
+              onClick={() => { setLockedFeature(null); setActiveTab('visao-geral'); }}
+              className="mt-2 min-h-11 rounded-xl px-5 py-2 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              Agora não
+            </button>
+          </div>
+        </DashboardModal>
+      )}
+      <AdditionalLicensePurchaseDialog
+        open={isAdditionalLicenseDialogOpen}
+        accessToken={accessToken}
+        organizationId={session.organization.id}
+        canManageBilling={isOwner}
+        onClose={() => setIsAdditionalLicenseDialogOpen(false)}
+        onManageTeam={() => {
+          setIsAdditionalLicenseDialogOpen(false);
+          const teamItem = navItems.find((item) => item.id === 'equipe');
+          if (teamItem) handleNavigation(teamItem);
+        }}
+      />
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import React, { useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
-  GripVertical,
   Flame,
   User,
   MapPin,
@@ -10,23 +9,25 @@ import {
   Move,
   ArrowDown,
   Plus,
-  Pencil,
   Trash2,
-  Tag as TagIcon,
-  Phone,
+  Pencil,
+  Eye,
   Share2,
+  Phone,
 } from "lucide-react";
 import { CRMDeal, CRMColumn, CRMTag, CRMStage, Salesperson } from "../../types";
 import { formatBRL } from "../../data/crmData";
 import { openDealInWhatsApp, copyDealShareLink } from "../../utils/crmShare";
+import { CRMActionMenu } from "./CRMActionMenu";
 
 interface CRMKanbanViewProps {
   columns: CRMColumn[];
   deals: CRMDeal[];
   availableTags: CRMTag[];
   salespeople?: Salesperson[];
-  onOpenDealDetail: (deal: CRMDeal) => void;
+  onOpenDealDetail: (deal: CRMDeal, startEditing?: boolean) => void;
   onAdvanceStage: (dealId: string) => void;
+  onDeleteDeal: (dealId: string) => void;
   onSetStage: (dealId: string, stage: CRMStage) => void;
   onOpenAddColumnModal: () => void;
   onOpenNewDealModalWithStage?: (stageKey: string) => void;
@@ -41,6 +42,7 @@ export const CRMKanbanView: React.FC<CRMKanbanViewProps> = ({
   salespeople,
   onOpenDealDetail,
   onAdvanceStage,
+  onDeleteDeal,
   onSetStage,
   onOpenAddColumnModal,
   onOpenNewDealModalWithStage,
@@ -108,6 +110,10 @@ export const CRMKanbanView: React.FC<CRMKanbanViewProps> = ({
 
   // Drag Handlers
   const handleCardDragStart = (e: React.DragEvent, deal: CRMDeal) => {
+    if ((e.target as HTMLElement).closest("button, [data-no-drag='true']")) {
+      e.preventDefault();
+      return;
+    }
     e.stopPropagation();
     setDraggedDealId(deal.id);
     e.dataTransfer.setData("text/plain", deal.id);
@@ -230,39 +236,27 @@ export const CRMKanbanView: React.FC<CRMKanbanViewProps> = ({
                 key={column.id || column.key}
                 onDragOver={(e) => handleColumnDragOver(e, column.key)}
                 onDrop={(e) => handleColumnDrop(e, column.key)}
-                className={`w-[295px] xs:w-[325px] sm:w-[380px] shrink-0 rounded-3xl border transition-all flex flex-col max-h-[820px] ${
+                className={`w-[295px] sm:w-[380px] shrink-0 rounded-3xl border transition-all flex flex-col max-h-[820px] ${
                   isColumnOver
                     ? "bg-emerald-50/70 border-[#00a83e] ring-2 ring-[#00a83e]/30 shadow-lg scale-[1.01]"
                     : "bg-slate-100/70 border-slate-200/80 shadow-2xs"
                 }`}
               >
                 {/* Topo da Coluna */}
-                <div className="p-4 sm:p-4.5 border-b border-slate-200/80 bg-white rounded-t-3xl flex items-center justify-between">
-                  <div className="flex items-center space-x-2.5">
-                    <span className={`w-3 h-3 rounded-full ${column.dotColor} shrink-0 ring-4 ring-slate-50`} />
-                    <h4 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
-                      {column.label}
-                    </h4>
-                    <span className="text-xs font-black text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full">
-                      {colDeals.length}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center space-x-2">
-                    <span className="text-xs sm:text-sm font-black text-slate-700 font-mono">
-                      {formatBRL(colSum)}
-                    </span>
+                <div className="rounded-t-3xl border-b border-slate-200/80 bg-white px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${column.dotColor}`} />
+                      <h4 className="truncate text-xs font-extrabold uppercase tracking-wide text-slate-800">{column.label}</h4>
+                    </div>
                     {onOpenNewDealModalWithStage && (
-                      <button
-                        type="button"
-                        data-no-pan="true"
-                        onClick={() => onOpenNewDealModalWithStage(column.key)}
-                        className="p-1 hover:bg-slate-100 text-slate-400 hover:text-[#00a83e] rounded-lg transition-colors cursor-pointer"
-                        title={`Adicionar negócio em ${column.label}`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
+                      <button type="button" data-no-pan="true" onClick={() => onOpenNewDealModalWithStage(column.key)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-emerald-50 hover:text-[#00a83e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e]" title={`Adicionar negócio em ${column.label}`} aria-label={`Adicionar negócio em ${column.label}`}>
+                        <Plus className="h-4 w-4" />
                       </button>
                     )}
+                  </div>
+                  <div className="mt-1.5 pl-[18px] text-[11px] font-medium text-slate-500">
+                    {colDeals.length} {colDeals.length === 1 ? "negócio" : "negócios"} <span className="px-0.5 text-slate-300">·</span> <span className="font-bold text-slate-700">{formatBRL(colSum)}</span>
                   </div>
                 </div>
 
@@ -284,193 +278,66 @@ export const CRMKanbanView: React.FC<CRMKanbanViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    colDeals.map((deal) => (
+                    colDeals.map((deal) => {
+                      const shownTags = (deal.tags || []).slice(0, 2);
+                      const hiddenTagsCount = Math.max((deal.tags || []).length - shownTags.length, 0);
+                      const initials = deal.salespersonName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+                      const nextStage = columns[colIndex + 1];
+                      return (
                       <motion.div
                         key={deal.id}
                         layout
                         data-card-item="true"
-                        className={`bg-white rounded-2xl border transition-all overflow-hidden flex flex-col group relative select-none shadow-xs hover:shadow-xl hover:border-emerald-300 ${
+                        draggable
+                        onClick={() => { if (!dragJustEndedRef.current) onOpenDealDetail(deal); }}
+                        onDragStart={(event) => handleCardDragStart(event as unknown as React.DragEvent, deal)}
+                        onDragEnd={handleCardDragEnd}
+                        className={`relative flex cursor-grab select-none flex-col overflow-visible rounded-2xl border bg-white shadow-xs transition-all hover:border-emerald-300 hover:shadow-md active:cursor-grabbing ${
                           draggedDealId === deal.id
                             ? "opacity-35 scale-[0.98] border-dashed border-[#00a83e] ring-2 ring-[#00a83e]/20"
                             : "border-slate-200/90"
                         }`}
                       >
-                        {/* TOPO DO CARD: ÁREA DE ARRASTE COM DESTAQUE VISUAL */}
-                        <div
-                          draggable
-                          onDragStart={(e) => handleCardDragStart(e as unknown as React.DragEvent, deal)}
-                          onDragEnd={handleCardDragEnd}
-                          onClick={() => {
-                            if (!dragJustEndedRef.current) {
-                              onOpenDealDetail(deal);
-                            }
-                          }}
-                          className="bg-slate-100/95 hover:bg-slate-200/80 border-b border-slate-200/90 p-3.5 sm:p-4 transition-colors cursor-grab active:cursor-grabbing"
-                          title="Clique e segure para arrastar para outra fase"
-                        >
-                          {/* Badges e Pegador */}
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-emerald-800 bg-emerald-50/95 px-2 py-0.5 rounded-lg border border-emerald-200/70 truncate max-w-[180px] shadow-2xs">
-                              {deal.productCategory}
-                            </span>
-
-                            <div className="flex items-center space-x-1.5 shrink-0">
-                              {deal.priority === "alta" && (
-                                <span className="text-[10px] font-extrabold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200/60 flex items-center space-x-1 shadow-2xs">
-                                  <Flame className="w-3 h-3 text-rose-600" />
-                                  <span>Alta</span>
-                                </span>
-                              )}
-                              <span
-                                className="flex items-center space-x-1 text-slate-500 group-hover:text-slate-700 bg-white/95 px-2 py-0.5 rounded-md border border-slate-200/80 shadow-2xs text-[10px] font-bold uppercase tracking-wider"
-                                title="Arraste para mover para outra fase"
-                              >
-                                <GripVertical className="w-3.5 h-3.5 text-slate-500" />
-                                <span>Arrastar</span>
-                              </span>
-                            </div>
+                        <div className="p-3.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <button type="button" onClick={(event) => { event.stopPropagation(); onOpenDealDetail(deal); }} className="line-clamp-2 min-w-0 flex-1 cursor-pointer text-left text-sm font-extrabold leading-snug tracking-tight text-slate-900 hover:text-[#00a83e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a83e]">{deal.title}</button>
+                            <CRMActionMenu
+                              label={`Ações do negócio ${deal.title}`}
+                              items={[
+                                { label: "Abrir detalhes", icon: <Eye className="h-3.5 w-3.5" />, onSelect: () => onOpenDealDetail(deal) },
+                                { label: "Editar negócio", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => onOpenDealDetail(deal, true) },
+                                { label: "Abrir WhatsApp", icon: <Phone className="h-3.5 w-3.5" />, onSelect: () => openDealInWhatsApp(deal, salespeople, onShowToast) },
+                                { label: "Compartilhar negócio", icon: <Share2 className="h-3.5 w-3.5" />, onSelect: () => onOpenShareModal ? onOpenShareModal(deal) : copyDealShareLink(deal, onShowToast) },
+                                ...(nextStage ? [{ label: `Avançar para ${nextStage.label}`, icon: <ChevronRight className="h-3.5 w-3.5" />, onSelect: () => onAdvanceStage(deal.id) }] : []),
+                                { label: "Excluir negócio", icon: <Trash2 className="h-3.5 w-3.5" />, destructive: true, onSelect: () => onDeleteDeal(deal.id) },
+                              ]}
+                            />
                           </div>
-
-                          {/* Título do Negócio */}
-                          <h5 className="text-sm sm:text-base font-black text-slate-900 mt-2 line-clamp-2 leading-snug group-hover:text-[#00a83e] transition-colors tracking-tight">
-                            {deal.title}
-                          </h5>
-
-                          {/* Tags do Negócio */}
-                          {deal.tags && deal.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-2">
-                              {deal.tags.map((tName) => {
-                                const tagDef = availableTags.find((t) => t.name === tName);
-                                return (
-                                  <span
-                                    key={tName}
-                                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
-                                      tagDef?.bgClass || "bg-emerald-50"
-                                    } ${tagDef?.textClass || "text-emerald-700"} ${
-                                      tagDef?.borderClass || "border-emerald-200"
-                                    }`}
-                                  >
-                                    {tName}
-                                  </span>
-                                );
-                              })}
+                          <div className="mt-1 font-semibold text-slate-700">{deal.clientName}</div>
+                          {(deal.farmName || deal.cityState) && (
+                            <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{[deal.farmName, deal.cityState].filter(Boolean).join(" · ")}</span>
                             </div>
                           )}
-                        </div>
-
-                        {/* CORPO DO CARD: INFORMAÇÕES DETALHADAS & VALOR */}
-                        <div
-                          onClick={() => {
-                            if (!dragJustEndedRef.current) {
-                              onOpenDealDetail(deal);
-                            }
-                          }}
-                          className="p-3.5 sm:p-4 bg-white hover:bg-slate-50/80 transition-colors cursor-pointer flex-1 flex flex-col justify-between"
-                          title="Clique para abrir detalhes"
-                        >
-                          {/* Cliente & Fazenda */}
-                          <div className="text-xs text-slate-600 space-y-1">
-                            <div className="font-extrabold text-slate-800 text-xs sm:text-sm flex items-center space-x-1.5 truncate">
-                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate">{deal.clientName}</span>
-                            </div>
-                            {deal.farmName && (
-                              <div className="text-slate-500 font-medium text-xs flex items-center space-x-1.5 truncate">
-                                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                <span className="truncate">
-                                  {deal.farmName} {deal.cityState ? `• ${deal.cityState}` : ""}
-                                </span>
-                              </div>
-                            )}
+                          <div className="mt-3 flex min-h-5 flex-wrap items-center gap-1">
+                            {deal.priority === "alta" && <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"><Flame className="h-3 w-3" />Alta</span>}
+                            {shownTags.map((tagName) => {
+                              const tag = availableTags.find((item) => item.name === tagName);
+                              return <span key={tagName} className={`max-w-[135px] truncate rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${tag?.bgClass || "bg-slate-50"} ${tag?.textClass || "text-slate-600"} ${tag?.borderClass || "border-slate-200"}`}>{tagName}</span>;
+                            })}
+                            {hiddenTagsCount > 0 && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">+{hiddenTagsCount}</span>}
                           </div>
-
-                          {/* Valor e Consultor */}
-                          <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                            <div>
-                              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                                Valor Estimado
-                              </span>
-                              <span className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                                {formatBRL(deal.value)}
-                              </span>
-                            </div>
-
-                            <div className="text-right">
-                              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                                Consultor
-                              </span>
-                              <span className="text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200/70 px-2 py-0.5 rounded-lg inline-block">
-                                {deal.salespersonName}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Barra de Progresso & Avanço Rápido */}
-                          <div className="mt-3 pt-2 flex items-center justify-between">
-                            <div className="flex items-center space-x-2 flex-1 pr-3">
-                              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full bg-gradient-to-r ${column.barColor} rounded-full`}
-                                  style={{ width: `${deal.probability}%` }}
-                                />
-                              </div>
-                              <span className="text-xs font-bold text-slate-500 shrink-0">
-                                {deal.probability}%
-                              </span>
-                            </div>
-
-                            {colIndex < columns.length - 1 && (
-                              <button
-                                type="button"
-                                data-no-pan="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onAdvanceStage(deal.id);
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-[#00a83e] hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer shrink-0"
-                                title={`Avançar para ${columns[colIndex + 1].label}`}
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Ações Rápidas: WhatsApp e Compartilhar */}
-                          <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-1.5">
-                            <div className="flex items-center space-x-1.5">
-                              <button
-                                type="button"
-                                data-no-pan="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openDealInWhatsApp(deal, salespeople, onShowToast);
-                                }}
-                                className="py-1 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-[#00a83e] font-bold text-[11px] rounded-lg transition-colors flex items-center space-x-1 cursor-pointer active:scale-95"
-                                title="Abrir WhatsApp com mensagem pré-definida e link do card"
-                              >
-                                <Phone className="w-3 h-3" />
-                                <span>WhatsApp</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                data-no-pan="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (onOpenShareModal) onOpenShareModal(deal);
-                                  else copyDealShareLink(deal, onShowToast);
-                                }}
-                                className="py-1 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] rounded-lg transition-colors flex items-center space-x-1 cursor-pointer active:scale-95"
-                                title="Compartilhar link deste card"
-                              >
-                                <Share2 className="w-3 h-3 text-slate-500" />
-                                <span>Compartilhar</span>
-                              </button>
-                            </div>
+                          <div className="mt-3 flex items-end justify-between gap-2 border-t border-slate-100 pt-2.5">
+                            <span className="text-base font-black tracking-tight text-slate-900">{formatBRL(deal.value)}</span>
+                            <span className="inline-flex max-w-[55%] items-center gap-1.5 truncate text-[11px] font-semibold text-slate-600" title={deal.salespersonName}>
+                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[9px] font-extrabold text-emerald-700">{initials}</span>
+                              <span className="truncate">{deal.salespersonName}</span>
+                            </span>
                           </div>
                         </div>
                       </motion.div>
-                    ))
+                    );})
                   )}
                 </div>
               </div>

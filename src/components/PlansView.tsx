@@ -1,523 +1,279 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AlertCircle, ArrowRight, CheckCircle2, CreditCard, ExternalLink, FileText, Layers3, LayoutDashboard, RefreshCw, Sparkles, Users } from "lucide-react";
+import { getDashboardBillingSummary, type DashboardBillingSummary } from "../auth/api";
 import {
-  CreditCard,
-  Users,
-  Plus,
-  Minus,
-  Sparkles,
-  Zap,
-  ArrowRight,
-  Info,
-  ExternalLink,
-} from "lucide-react";
-import { motion } from "motion/react";
-import { usePressAndHold } from "../hooks/usePressAndHold";
+  billingAccessModeLabel,
+  billingFinancialStatusLabel,
+  billingFrequencyLabel,
+  billingPaymentMethodLabel,
+  billingPaymentStatusLabel,
+  billingPlanLabel,
+  billingRenewalLabel,
+  billingSeatCount,
+  formatBillingInstant,
+  formatBillingMoney,
+  formatCivilBillingDate,
+  knownFact,
+  isConfirmedBillingPayment,
+} from "../dashboard/billing-presentation";
+import { safeInvoiceUrl } from "../dashboard/billing-links";
+import { dashboardDataCache } from "../dashboard/cache";
+import { dashboardKeys } from "../dashboard/keys";
+import { BillingLedger } from "./plans/BillingLedger";
+import { LicenseCapacityAlerts, LicenseUsage } from "./plans/LicenseUsage";
+import { PlanCapabilities } from "./plans/PlanCapabilities";
 
-interface PlansViewProps {
-  currentCollaboratorCount?: number;
+type PlansArea = "overview" | "plans" | "payments" | "licenses";
+
+const entryContainer = {
+  hidden: { opacity: 1 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.065 } },
+};
+const entryItem = {
+  hidden: { opacity: 0, y: 7 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: "easeOut" as const } },
+};
+
+const planAreas: Array<{ id: PlansArea; label: string; Icon: typeof Layers3 }> = [
+  { id: "overview", label: "Visão geral", Icon: LayoutDashboard },
+  { id: "plans", label: "Planos", Icon: Sparkles },
+  { id: "payments", label: "Pagamentos", Icon: CreditCard },
+  { id: "licenses", label: "Licenças", Icon: Users },
+];
+
+function selectedPlansArea(): PlansArea {
+  const value = new URLSearchParams(window.location.search).get("billing");
+  return value === "plans" || value === "payments" || value === "licenses" ? value : "overview";
 }
 
-export function PlansView({
-  currentCollaboratorCount = 5,
-}: PlansViewProps) {
-  // Estado do plano ativo e quantidade de colaboradores
-  const [selectedPlanId, setSelectedPlanId] = useState<"mensal" | "semestral" | "anual">("anual");
-  const [collaboratorsCount, setCollaboratorsCount] = useState<number>(currentCollaboratorCount);
-  const [inputValue, setInputValue] = useState<string>(String(currentCollaboratorCount));
-  const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
+function updatePlansArea(area: PlansArea) {
+  const url = new URL(window.location.href);
+  if (area === "overview") url.searchParams.delete("billing");
+  else url.searchParams.set("billing", area);
+  window.history.pushState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
 
-  const inputRef = useRef<HTMLInputElement>(null);
+type PlansPageState =
+  | { kind: "loading" }
+  | { kind: "error"; message?: string }
+  | { kind: "unavailable" }
+  | { kind: "ready"; summary: DashboardBillingSummary };
 
-  // Sincroniza o valor exibido no input sempre que a quantidade numérica mudar
+interface PlansViewProps {
+  accessToken: string;
+  organizationId: string;
+  onManageTeam?: () => void;
+  canPurchaseLicenses?: boolean;
+  onAddLicenses?: () => void;
+}
+
+interface PlansSummaryContentProps {
+  state: PlansPageState;
+  onRetry?: () => void;
+  area?: PlansArea;
+  accessToken?: string;
+  organizationId?: string;
+  onManageTeam?: () => void;
+  canPurchaseLicenses?: boolean;
+  onAddLicenses?: () => void;
+}
+
+function billingFailureMessage(error: unknown) {
+  const candidate = error as { status?: unknown; name?: unknown } | null;
+  if (candidate?.status === 401) return "Sua sessão expirou. Entre novamente para consultar os dados da assinatura.";
+  if (candidate?.status === 403) return "Você não tem acesso aos dados financeiros desta organização.";
+  if (candidate?.status === 404) return "Não encontramos esta organização ou sua assinatura.";
+  if (candidate?.status === 409) return "A organização selecionada mudou. Atualize os dados antes de continuar.";
+  if (candidate?.name === "AbortError") return "A consulta demorou mais que o esperado. Tente novamente.";
+  if (typeof candidate?.status === "number" && candidate.status >= 500) return "O serviço financeiro está indisponível no momento. Tente novamente mais tarde.";
+  return "Não foi possível consultar os dados financeiros. Verifique sua conexão e tente novamente.";
+}
+
+function PlansLoading() {
+  return <div className="w-full space-y-6" aria-busy="true" aria-label="Carregando assinatura">
+    <div className="h-8 w-52 animate-pulse rounded-lg bg-slate-200" />
+    <div className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]"><div className="h-64 animate-pulse rounded-2xl bg-slate-200" /><div className="h-64 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" /></div>
+    <div className="h-44 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl bg-white ring-1 ring-slate-200" />)}</div>
+    <span className="sr-only">Carregando</span>
+  </div>;
+}
+
+function BillingRow({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex min-w-0 items-center justify-between gap-4 py-3"><dt className="text-sm text-slate-500">{label}</dt><dd className="min-w-0 break-words text-right text-sm font-semibold text-slate-900">{children}</dd></div>;
+}
+
+function AnimatedFact({ value, className = "" }: { value: string; className?: string }) {
+  const reduceMotion = useReducedMotion();
+  return <AnimatePresence mode="wait" initial={false}><motion.span key={value} initial={reduceMotion ? false : { opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, y: -2 }} transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }} className={`inline-block ${className}`}>{value}</motion.span></AnimatePresence>;
+}
+
+function CurrentPlanHero({ summary }: { summary: DashboardBillingSummary }) {
+  const hasContract = Boolean(summary.contract.id);
+  const plan = summary.contract.plan;
+  const monthlyEquivalent = formatBillingMoney(knownFact(summary.pricing.monthlyEquivalentAmount), summary.pricing.currency);
+  const periodStart = formatCivilBillingDate(knownFact(summary.contract.periodStartsOn))
+    ?? formatBillingInstant(knownFact(summary.contract.periodStartsAt));
+  const periodEnd = formatBillingInstant(knownFact(summary.contract.periodEndsAt));
+  const renewalKnown = summary.contract.renewalStatus === "KNOWN" && summary.contract.renewalMode !== "UNKNOWN";
+  const frequency = billingFrequencyLabel(summary.frequency);
+
+  return <section aria-labelledby="current-plan-title" className="relative isolate flex min-h-56 min-w-0 flex-col overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 p-5 text-white shadow-sm sm:p-6">
+    <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-emerald-400/10 blur-3xl" />
+    <div className="relative flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0"><div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-200"><Sparkles className="h-4 w-4" aria-hidden="true" />Assinatura</div>
+        <h2 id="current-plan-title" className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">{hasContract && plan ? `Plano ${billingPlanLabel(plan)}` : hasContract ? "Plano contratado" : "Nenhuma assinatura vigente"}</h2>
+        {frequency && <p className="mt-1 text-sm text-emerald-100/80">Cobrança {frequency.toLowerCase()}</p>}
+        {!hasContract && <p className="mt-2 max-w-lg text-sm leading-6 text-slate-200">Os dados de assinatura não estão disponíveis para esta organização.</p>}
+      </div>
+      {hasContract && <div className="flex flex-wrap gap-2 sm:justify-end"><span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15">{billingFinancialStatusLabel(summary.contract.financialStatus ?? summary.financialStatus)}</span><span className="rounded-full bg-emerald-300/15 px-3 py-1.5 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-200/20">{billingAccessModeLabel(summary.contract.dashboardAccessMode ?? summary.dashboardAccessMode)}</span></div>}
+    </div>
+    {hasContract && <div className="relative mt-auto grid gap-4 border-t border-white/15 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <div><p className="text-sm font-medium text-emerald-100/70">Equivalente mensal contratado</p><p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-white"><AnimatedFact value={monthlyEquivalent ?? "Não informado"} /></p><p className="mt-1 text-sm text-emerald-100/70">{summary.pricing.billingBasis === "PER_COLLABORATOR_MONTHLY_EQUIVALENT" ? "Valor total mensal equivalente do contrato" : "Valor informado no contrato"}</p></div>
+      <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm sm:justify-end"><div><p className="text-xs text-emerald-100/70">Acesso desde</p><p className="mt-1 font-semibold tabular-nums">{periodStart ?? "Não informado"}</p></div><ArrowRight className="mt-5 hidden h-4 w-4 text-emerald-100/60 sm:block" aria-hidden="true" /><div><p className="text-xs text-emerald-100/70">Acesso até</p><p className="mt-1 font-semibold tabular-nums">{periodEnd ?? "Não informado"}</p></div></div>
+    </div>}
+    {hasContract && renewalKnown && <p className="relative mt-3 border-t border-white/10 pt-3 text-xs text-emerald-100/80">{billingRenewalLabel(summary.contract.renewalMode)}</p>}
+  </section>;
+}
+
+function BillingOverview({ summary }: { summary: DashboardBillingSummary }) {
+  const currency = summary.pricing.currency;
+  const cycleTotal = formatBillingMoney(knownFact(summary.pricing.cycleTotalAmount), currency);
+  const monthlyEquivalent = formatBillingMoney(knownFact(summary.pricing.monthlyEquivalentAmount), currency);
+  const nextCharge = knownFact(summary.payment.nextCharge);
+  const nextChargeAmount = formatBillingMoney(nextCharge?.amount, currency);
+  const nextChargeDate = formatCivilBillingDate(nextCharge?.dueOn);
+  const latestPayment = "value" in summary.payment.latestPayment ? null : summary.payment.latestPayment;
+  const confirmed = latestPayment ? isConfirmedBillingPayment(latestPayment.status) : isConfirmedBillingPayment(knownFact(summary.payment.paymentStatus));
+  const latestAmount = confirmed ? formatBillingMoney(latestPayment?.amount, currency) : null;
+  const paidDate = confirmed
+    ? formatCivilBillingDate(latestPayment?.paidOn ?? knownFact(summary.payment.paidOn)) ?? formatBillingInstant(latestPayment?.paidAt ?? knownFact(summary.payment.paidAt))
+    : null;
+  const paymentMethod = billingPaymentMethodLabel(nextCharge?.status ? summary.payment.paymentMethod : latestPayment?.paymentMethod ?? summary.payment.paymentMethod);
+  const invoice = safeInvoiceUrl(nextCharge?.invoiceUrl ?? latestPayment?.invoiceUrl ?? summary.invoiceUrl);
+
+  return <section aria-labelledby="billing-overview-title" className="min-w-0 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/70">
+    <div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><CreditCard className="h-5 w-5" aria-hidden="true" /></span><h2 id="billing-overview-title" className="text-lg font-bold tracking-tight text-slate-950">Resumo financeiro</h2></div><p className="mt-2 pl-[3.25rem] text-sm text-slate-500">Valores e pagamentos registrados no contrato.</p></div>{invoice && <a href={invoice} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><FileText className="h-4 w-4" aria-hidden="true" />Ver fatura<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>}</div>
+    <div className="mt-6 grid gap-6 border-b border-slate-100 pb-6 sm:grid-cols-2">
+      <div><p className="text-sm text-slate-500">Total do ciclo</p><p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-950"><AnimatedFact value={cycleTotal ?? "Não informado"} /></p><p className="mt-1 text-sm text-slate-500">Valor efetivo do período contratado</p></div>
+      <div><p className="text-sm text-slate-500">Equivalente mensal</p><p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-950"><AnimatedFact value={monthlyEquivalent ?? "Não informado"} /></p><p className="mt-1 text-sm text-slate-500">Referência mensal do contrato</p></div>
+    </div>
+    <dl className="divide-y divide-slate-100 sm:grid sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
+      <BillingRow label="Forma de pagamento">{paymentMethod ?? "Não informada"}</BillingRow>
+      <BillingRow label="Último pagamento">{confirmed ? <span>{latestAmount ?? billingPaymentStatusLabel(latestPayment?.status ?? knownFact(summary.payment.paymentStatus)) ?? "Confirmado"}{paidDate ? <span className="ml-1.5 font-normal text-slate-500">· {paidDate}</span> : null}</span> : "Sem confirmação registrada"}</BillingRow>
+      <BillingRow label="Próxima cobrança">{nextCharge ? nextChargeAmount ?? billingPaymentStatusLabel(nextCharge.status) ?? "Valor não informado" : summary.payment.nextCharge.state === "NOT_APPLICABLE" ? "Não há cobrança emitida" : "Não informada"}</BillingRow>
+      <BillingRow label="Vencimento">{nextCharge ? nextChargeDate ?? "Data não informada" : "—"}</BillingRow>
+    </dl>
+  </section>;
+}
+
+function PlanAreaContent({ state, area, accessToken, organizationId, onRetry, onManageTeam, canPurchaseLicenses = false, onAddLicenses }: PlansSummaryContentProps & { area: PlansArea }) {
+  const reduceMotion = useReducedMotion();
+  if (state.kind === "loading") return <PlansLoading />;
+  if (state.kind === "error") return <section className="flex min-h-48 w-full items-center gap-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-rose-200" role="alert"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><AlertCircle className="h-5 w-5" aria-hidden="true" /></span><div><h2 className="text-base font-bold text-slate-900">Não foi possível carregar a assinatura</h2><p className="mt-1 text-sm text-slate-600">{state.message ?? "Verifique sua conexão e tente novamente."}</p><button type="button" onClick={onRetry} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-3.5 text-sm font-semibold text-white hover:bg-emerald-800"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Tentar novamente</button></div></section>;
+  if (state.kind === "unavailable") return <section className="w-full rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200"><h2 className="text-base font-bold text-slate-900">Dados financeiros indisponíveis</h2><p className="mt-1 text-sm text-slate-600">Não foi possível consultar os dados da assinatura.</p></section>;
+
+  const { summary } = state;
+  const contracted = billingSeatCount(summary.seats.contracted);
+  const occupied = billingSeatCount(summary.seats.occupied);
+  const available = billingSeatCount(summary.seats.available);
+  const plan = summary.contract.plan;
+  const unitAmount = formatBillingMoney(knownFact(summary.pricing.unitMonthlyAmount), summary.pricing.currency);
+  const monthlyEquivalent = formatBillingMoney(knownFact(summary.pricing.monthlyEquivalentAmount), summary.pricing.currency);
+  const cycleTotal = formatBillingMoney(knownFact(summary.pricing.cycleTotalAmount), summary.pricing.currency);
+  const supportHref = "https://api.whatsapp.com/send?phone=5567998190294&text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20com%20meu%20plano%20Ceruti.";
+
+  return <div className="w-full space-y-6">
+    <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-sm font-semibold uppercase tracking-[0.12em] text-emerald-800">Assinatura da organização</p><h1 className="mt-1 text-[1.75rem] font-bold tracking-tight text-slate-950 sm:text-[2rem]">{area === "overview" ? "Planos e assinatura" : area === "plans" ? "Seu plano" : area === "payments" ? "Pagamentos" : "Licenças"}</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">{area === "overview" ? "Tudo sobre seu plano, equipe e pagamentos em um só lugar." : area === "plans" ? "Veja os recursos e valores registrados na assinatura atual." : area === "payments" ? "Acompanhe os pagamentos e as cobranças da organização." : "Acompanhe as licenças contratadas e o uso da equipe."}</p></div></header>
+
+    {area === "overview" && <motion.div initial={reduceMotion ? false : "hidden"} animate="visible" variants={entryContainer} className="space-y-6">
+      <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]">
+        <motion.div variants={reduceMotion ? undefined : entryItem}><CurrentPlanHero summary={summary} /></motion.div>
+        <motion.div variants={reduceMotion ? undefined : entryItem}><LicenseUsage compact contracted={contracted} occupied={occupied} available={available} capacityStatus={summary.seats.capacityStatus} onManageTeam={onManageTeam} canPurchaseLicenses={canPurchaseLicenses} onAddLicenses={onAddLicenses} showCapacityAlerts={false} /></motion.div>
+      </div>
+      <motion.div variants={reduceMotion ? undefined : entryItem}><LicenseCapacityAlerts contracted={contracted} occupied={occupied} capacityStatus={summary.seats.capacityStatus} /></motion.div>
+      <motion.div variants={reduceMotion ? undefined : entryItem}><BillingOverview summary={summary} /></motion.div>
+      <motion.div variants={reduceMotion ? undefined : entryItem}><PlanCapabilities capabilities={summary.contract.capabilities} /></motion.div>
+    </motion.div>}
+
+    {area === "plans" && <motion.div initial={reduceMotion ? false : "hidden"} animate="visible" variants={entryContainer} className="space-y-6">
+      <section aria-labelledby="plan-current-title" className="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-emerald-200 sm:p-8">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-1/3 bg-gradient-to-l from-emerald-50/80 to-transparent" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4"><div><span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-900"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />Seu plano atual</span><h2 id="plan-current-title" className="mt-3 text-3xl font-bold tracking-tight text-slate-950">{plan ? billingPlanLabel(plan) : "Plano não identificado"}</h2><p className="mt-1 text-sm text-slate-600">{billingFrequencyLabel(summary.frequency) ?? "Periodicidade não informada"} · {contracted ?? "—"} licenças</p></div>{summary.contract.financialStatus && <p className="whitespace-nowrap rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700">{billingFinancialStatusLabel(summary.contract.financialStatus)}</p>}</div>
+        <div className="relative mt-6 grid gap-6 border-t border-slate-100 pt-6 sm:grid-cols-3"><div><p className="text-sm text-slate-500">Mensal equivalente por licença</p><p className="mt-1 text-3xl font-bold tabular-nums text-slate-950">{unitAmount ?? "Não informado"}</p></div><div><p className="text-sm text-slate-500">Equivalente mensal contratado</p><p className="mt-1 text-3xl font-bold tabular-nums text-slate-950">{monthlyEquivalent ?? "Não informado"}</p></div><div><p className="text-sm text-slate-500">Valor total do ciclo</p><p className="mt-1 text-3xl font-bold tabular-nums text-slate-950">{cycleTotal ?? "Não informado"}</p></div></div>
+      </section>
+      <PlanCapabilities capabilities={summary.contract.capabilities} />
+      {canPurchaseLicenses && <div className="flex flex-col gap-4 rounded-2xl bg-emerald-50/70 p-6 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="text-base font-semibold text-slate-900">Precisa ampliar sua equipe?</h2><p className="mt-1 text-sm text-slate-600">Consulte as condições para adicionar licenças à organização.</p></div><button type="button" onClick={onAddLicenses} disabled={!onAddLicenses} title={!onAddLicenses ? "A ampliação de licenças ainda não está habilitada neste ambiente." : undefined} className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55">Adicionar licenças</button></div>}
+      <section className="flex flex-col gap-4 rounded-2xl bg-slate-100/80 p-6 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h2 className="text-base font-semibold text-slate-900">Precisa alterar seu plano?</h2><p className="mt-1 text-sm text-slate-600">Nossa equipe pode ajudar.</p></div><a href={supportHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white transition-transform hover:-translate-y-px hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2">Falar com a equipe<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a></section>
+    </motion.div>}
+
+    {area === "payments" && <BillingLedger key={organizationId} accessToken={accessToken ?? ""} organizationId={organizationId ?? ""} />}
+
+    {area === "licenses" && <motion.div initial={reduceMotion ? false : "hidden"} animate="visible" variants={entryContainer} className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.8fr)]">
+      <motion.div variants={reduceMotion ? undefined : entryItem}><LicenseUsage contracted={contracted} occupied={occupied} available={available} capacityStatus={summary.seats.capacityStatus} onManageTeam={onManageTeam} canPurchaseLicenses={canPurchaseLicenses} onAddLicenses={onAddLicenses} /></motion.div>
+      <motion.aside variants={reduceMotion ? undefined : entryItem} className="flex flex-col justify-between gap-6 rounded-2xl bg-slate-100/80 p-6"><div><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-800"><Users className="h-5 w-5" aria-hidden="true" /></span><h2 className="mt-4 text-base font-bold text-slate-950">Sua equipe, em contexto</h2><p className="mt-2 text-sm leading-6 text-slate-600">As licenças refletem a capacidade do contrato e os acessos vinculados à organização.</p></div>{onManageTeam && <button type="button" onClick={onManageTeam} className="inline-flex min-h-11 items-center justify-center gap-2 self-start whitespace-nowrap rounded-lg bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200 transition-colors hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Abrir equipe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}<p className="border-t border-slate-200 pt-4 text-sm leading-6 text-slate-500">Para adicionar ou reduzir licenças, fale com a equipe Ceruti. Alterações dependem de confirmação contratual.</p></motion.aside>
+    </motion.div>}
+  </div>;
+}
+
+export function PlansSummaryContent({ state, onRetry, area = "overview", accessToken = "", organizationId = "", onManageTeam, canPurchaseLicenses, onAddLicenses }: PlansSummaryContentProps) {
+  return <PlanAreaContent state={state} area={area} accessToken={accessToken} organizationId={organizationId} onRetry={onRetry} onManageTeam={onManageTeam} canPurchaseLicenses={canPurchaseLicenses} onAddLicenses={onAddLicenses} />;
+}
+
+export function PlansView({ accessToken, organizationId, onManageTeam, canPurchaseLicenses, onAddLicenses }: PlansViewProps) {
+  const reduceMotion = useReducedMotion();
+  const [retry, setRetry] = useState(0);
+  const [area, setArea] = useState<PlansArea>(selectedPlansArea);
+  const summaryKey = dashboardKeys.billingSummary(organizationId);
+  const snapshot = useSyncExternalStore(
+    dashboardDataCache.subscribe,
+    () => dashboardDataCache.getSnapshot<DashboardBillingSummary>(summaryKey),
+    () => dashboardDataCache.getSnapshot<DashboardBillingSummary>(summaryKey),
+  );
+
   useEffect(() => {
-    setInputValue(String(collaboratorsCount));
-  }, [collaboratorsCount]);
+    const onPopState = () => setArea(selectedPlansArea());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  useEffect(() => dashboardDataCache.watch(["dashboard", organizationId, "billing"]), [organizationId]);
+  useEffect(() => {
+    if (!accessToken || !organizationId) return;
+    void dashboardDataCache.fetch(summaryKey, () => getDashboardBillingSummary(accessToken, organizationId), retry > 0).catch(() => undefined);
+  }, [accessToken, organizationId, summaryKey.join(":"), retry]);
 
-  const showFeedback = (msg: string) => {
-    setNotificationMsg(msg);
-    setTimeout(() => setNotificationMsg(null), 3500);
+  const state: PlansPageState = snapshot.data
+    ? { kind: "ready", summary: snapshot.data }
+    : snapshot.error ? { kind: "error", message: billingFailureMessage(snapshot.error) } : { kind: "loading" };
+  const chooseArea = (next: PlansArea) => {
+    setArea(next);
+    updatePlansArea(next);
   };
-
-  // Preços unitários mensais por colaborador solicitados: Mensal 57, Semestral 47, Anual 37
-  const planPrices = {
-    mensal: 57,
-    semestral: 47,
-    anual: 37,
-  };
-
-  const currentPrice = planPrices[selectedPlanId];
-  const totalMonthlyPrice = currentPrice * collaboratorsCount;
-
-  // Aceleração contínua ao manter pressionado o botão de diminuir (-)
-  const decrementHold = usePressAndHold({
-    onStep: (step) => {
-      setCollaboratorsCount((prev) => Math.max(1, prev - step));
-    },
-    disabled: collaboratorsCount <= 1,
-  });
-
-  // Aceleração contínua ao manter pressionado o botão de aumentar (+)
-  const incrementHold = usePressAndHold({
-    onStep: (step) => {
-      setCollaboratorsCount((prev) => Math.min(5000, prev + step));
-    },
-  });
-
-  // Edição direta pelo campo de input
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    // Permite apenas caracteres numéricos
-    const clean = raw.replace(/\D/g, "");
-    setInputValue(clean);
-
-    if (clean !== "") {
-      const num = parseInt(clean, 10);
-      if (!isNaN(num) && num >= 1) {
-        setCollaboratorsCount(Math.min(5000, num));
+  const moveTab = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    const nextIndex = event.key === "ArrowRight" ? (currentIndex + 1) % planAreas.length
+      : event.key === "ArrowLeft" ? (currentIndex - 1 + planAreas.length) % planAreas.length
+        : event.key === "Home" ? 0 : event.key === "End" ? planAreas.length - 1 : -1;
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      const next = planAreas[nextIndex];
+      if (next) {
+        chooseArea(next.id);
+        document.getElementById(`billing-area-${next.id}`)?.focus();
       }
     }
   };
 
-  const handleInputBlur = () => {
-    if (inputValue === "" || parseInt(inputValue, 10) < 1 || isNaN(parseInt(inputValue, 10))) {
-      setCollaboratorsCount(1);
-      setInputValue("1");
-    } else {
-      const num = Math.min(Math.max(1, parseInt(inputValue, 10)), 5000);
-      setCollaboratorsCount(num);
-      setInputValue(String(num));
-    }
-  };
-
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      (e.target as HTMLInputElement).blur();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setCollaboratorsCount((prev) => Math.min(5000, prev + 1));
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setCollaboratorsCount((prev) => Math.max(1, prev - 1));
-    }
-  };
-
-  const handleSaveCollaborators = () => {
-    showFeedback(
-      `Capacidade atualizada para ${collaboratorsCount} colaboradores no Plano ${
-        selectedPlanId === "anual" ? "Anual" : selectedPlanId === "semestral" ? "Semestral" : "Mensal"
-      } (Total: R$ ${totalMonthlyPrice}/mês)!`
-    );
-  };
-
-  const handleSelectPlan = (planKey: "mensal" | "semestral" | "anual") => {
-    setSelectedPlanId(planKey);
-    const planNames = {
-      mensal: "Mensal",
-      semestral: "Semestral",
-      anual: "Anual",
-    };
-    showFeedback(`Plano ${planNames[planKey]} selecionado com sucesso!`);
-  };
-
-  return (
-    <div className="space-y-8 pb-12 font-sans">
-      {/* Toast Notification */}
-      {notificationMsg && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          className="fixed top-20 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center space-x-3 text-sm font-semibold border border-slate-700"
-        >
-          <span className="w-2 h-2 rounded-full bg-[#00a83e]" />
-          <span>{notificationMsg}</span>
-        </motion.div>
-      )}
-
-      {/* Cabeçalho da Página */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200/80 pb-6">
-        <div>
-          <div className="flex items-center space-x-2">
-            <span className="p-2 bg-emerald-100 text-[#00a83e] rounded-xl">
-              <CreditCard className="w-5 h-5" />
-            </span>
-            <span className="text-xs font-bold tracking-wider text-emerald-800 uppercase bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100">
-              Assinatura & Licenças
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2 tracking-tight">
-            Planos
-          </h1>
-          <p className="text-sm text-slate-500 font-medium mt-1">
-            Gerencie sua assinatura, consulte o plano contratado e dimensione os acessos da sua equipe.
-          </p>
-        </div>
-      </div>
-
-      {/* Seção 1: 1 Card de Plano Atual Contratado + 1 Card de Aumentar Quantidade de Colaboradores */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* CARD 1: Plano Atual Contratado */}
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="lg:col-span-6 bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white rounded-3xl p-6 sm:p-7 shadow-xl relative overflow-hidden flex flex-col justify-between"
-        >
-          {/* Luzes decorativas de fundo */}
-          <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-10 -left-10 w-48 h-48 bg-emerald-600/10 rounded-full blur-2xl pointer-events-none" />
-
-          <div className="relative z-10">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full text-xs font-extrabold tracking-wide uppercase flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                Plano Atual Contratado
-              </span>
-              <span className="text-xs font-bold text-emerald-400 bg-emerald-900/60 border border-emerald-700/50 px-2.5 py-1 rounded-lg">
-                Ativo
-              </span>
-            </div>
-
-            <div className="mt-2">
-              <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                Plano {selectedPlanId === "anual" ? "Anual" : selectedPlanId === "semestral" ? "Semestral" : "Mensal"}
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 my-6 pt-4 border-t border-slate-700/60">
-              <div className="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700/80">
-                <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">
-                  Colaboradores Contratados
-                </span>
-                <span className="text-2xl font-black text-white mt-0.5 block">
-                  {collaboratorsCount} <span className="text-xs font-medium text-slate-400">vagas</span>
-                </span>
-              </div>
-              <div className="bg-slate-800/80 p-3.5 rounded-2xl border border-slate-700/80">
-                <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">
-                  Total Mensal Atual
-                </span>
-                <span className="text-2xl font-black text-emerald-400 mt-0.5 block">
-                  R$ {totalMonthlyPrice} <span className="text-xs text-slate-400 font-normal">/mês</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 pt-4 border-t border-slate-700/60 flex items-center justify-between text-xs text-slate-400 relative z-10">
-            <span>Renovação automática</span>
-            <span className="text-emerald-400 font-semibold">Sem taxa de adesão</span>
-          </div>
-        </motion.div>
-
-        {/* CARD 2: Aumentar Quantidade de Colaboradores */}
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="lg:col-span-6 bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200/80 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 text-[#00a83e] flex items-center justify-center">
-                  <Users className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 leading-tight">
-                    Aumentar Colaboradores
-                  </h3>
-                </div>
-              </div>
-
-              <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-full">
-                Mesmo Plano Contratado
-              </span>
-            </div>
-
-            {/* Informação Mais Importante em Destaque */}
-            <div className="mb-6 p-4 rounded-2xl bg-amber-50/90 border border-amber-200/90 text-slate-800 flex items-start gap-3.5 shadow-xs">
-              <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                <Info className="w-4 h-4" />
-              </div>
-              <div className="text-xs leading-relaxed">
-                <span className="inline-block text-[10px] font-black uppercase tracking-wider text-amber-900 bg-amber-200/70 px-2 py-0.5 rounded-md mb-1.5">
-                  Informação Importante
-                </span>
-                <p className="font-bold text-slate-900 text-xs sm:text-[13px] leading-snug">
-                  Será cobrado apenas o período restante da assinatura referente aos colaboradores adicionados. Na renovação seguinte, será cobrado o valor integral correspondente a todos os colaboradores ativos.
-                </p>
-              </div>
-            </div>
-
-            {/* Contador Interativo */}
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200/80 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">
-                  Quantidade de Colaboradores:
-                </span>
-                <span className="text-xs font-extrabold text-[#00a83e] bg-emerald-100/80 px-2.5 py-0.5 rounded-md">
-                  R$ {currentPrice}/vaga
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 sm:gap-4">
-                <button
-                  type="button"
-                  {...decrementHold.buttonProps}
-                  disabled={collaboratorsCount <= 1}
-                  className="w-12 h-12 rounded-2xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs active:scale-95 select-none touch-manipulation"
-                  title="Diminuir vagas (clique ou segure pressionado para acelerar)"
-                >
-                  <Minus className="w-5 h-5 pointer-events-none" />
-                </button>
-
-                {/* Input direto editável e com auto-seleção */}
-                <div
-                  onClick={() => inputRef.current?.focus()}
-                  className="flex-1 text-center bg-white py-2 px-4 rounded-2xl border border-slate-200 hover:border-slate-300 focus-within:border-[#00a83e] focus-within:ring-2 focus-within:ring-emerald-500/20 shadow-xs transition-all flex flex-col items-center justify-center cursor-text group"
-                  title="Clique para digitar o número diretamente"
-                >
-                  <div className="w-full flex items-center justify-center">
-                    <input
-                      ref={inputRef}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      value={inputValue}
-                      onChange={handleInputChange}
-                      onBlur={handleInputBlur}
-                      onKeyDown={handleInputKeyDown}
-                      onFocus={(e) => e.target.select()}
-                      className="w-full text-center text-2xl sm:text-3xl font-black text-slate-900 bg-transparent border-0 focus:outline-none focus:ring-0 p-0 m-0 tracking-tight select-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none cursor-text"
-                      aria-label="Quantidade de Colaboradores"
-                    />
-                  </div>
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mt-0.5 pointer-events-none select-none">
-                    {collaboratorsCount === 1 ? "Colaborador" : "Colaboradores"}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  {...incrementHold.buttonProps}
-                  className="w-12 h-12 rounded-2xl bg-[#00a83e] hover:bg-emerald-700 text-white font-bold flex items-center justify-center transition-colors shadow-xs cursor-pointer active:scale-95 select-none touch-manipulation"
-                  title="Aumentar vagas (clique ou segure pressionado para acelerar)"
-                >
-                  <Plus className="w-5 h-5 pointer-events-none" />
-                </button>
-              </div>
-
-              {/* Detalhamento do Cálculo */}
-              <div className="pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs">
-                <span className="text-slate-600 font-medium">
-                  {collaboratorsCount} colaboradores × R$ {currentPrice}/mês
-                </span>
-                <span className="text-sm font-black text-slate-900">
-                  Total R$ {totalMonthlyPrice} /mês
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6">
-            <button
-              type="button"
-              onClick={handleSaveCollaborators}
-              className="w-full py-3.5 px-5 bg-[#00a83e] hover:bg-emerald-700 text-white font-bold text-sm rounded-2xl shadow-sm transition-all flex items-center justify-center space-x-2 cursor-pointer active:scale-[0.98]"
-            >
-              <Users className="w-4 h-4" />
-              <span>Confirmar Quantidade de Colaboradores</span>
-              <ArrowRight className="w-4 h-4 ml-1" />
-            </button>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* Seção 2: 3 Cards com 3 Planos (Mensal 57, Semestral 47, Anual 37) */}
-      <div className="space-y-4 pt-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">
-              Tabela de Planos
-            </h2>
-            <p className="text-xs text-slate-500 font-medium">
-              Selecione ou altere o plano que melhor atende às metas comerciais da sua equipe
-            </p>
-          </div>
-          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full self-start sm:self-auto">
-            Valores por colaborador / mês
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Card 1: Mensal (57) */}
-          <motion.div
-            whileHover={{ y: -4 }}
-            className={`bg-white rounded-3xl p-6 sm:p-7 border-2 transition-all flex flex-col justify-between relative ${
-              selectedPlanId === "mensal"
-                ? "border-[#00a83e] shadow-xl ring-2 ring-emerald-100"
-                : "border-slate-200/90 shadow-md hover:border-emerald-300"
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-xl font-black text-slate-900">Mensal</h3>
-                <span className="text-xs font-black text-emerald-800 bg-emerald-100 border border-emerald-300/80 px-2.5 py-1 rounded-lg">
-                  60% OFF
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-500 min-h-[32px] mb-4 leading-relaxed">
-                Assinatura mensal sem fidelidade. Cancele ou altere a qualquer momento.
-              </p>
-
-              <div className="my-4 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center">
-                <div className="flex items-center justify-center gap-2 mb-1.5">
-                  <span className="text-xs text-slate-400 font-semibold line-through">
-                    De R$ 147,50
-                  </span>
-                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md">
-                    Economize 60%
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-center gap-1">
-                  <span className="text-3xl sm:text-4xl font-black text-slate-900">R$ 57</span>
-                </div>
-                <span className="text-xs text-slate-500 font-semibold block mt-1">
-                  / mês por colaborador
-                </span>
-              </div>
-            </div>
-
-            <a
-              href="https://lp.ceruti.ia.br/checkout?agent=campo"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleSelectPlan("mensal")}
-              className="w-full py-3.5 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center space-x-2 cursor-pointer bg-slate-900 hover:bg-slate-800 text-white shadow-md hover:shadow-lg active:scale-[0.98]"
-            >
-              <span>Escolher Mensal</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </motion.div>
-
-          {/* Card 2: Semestral (47) */}
-          <motion.div
-            whileHover={{ y: -4 }}
-            className={`bg-white rounded-3xl p-6 sm:p-7 border-2 transition-all flex flex-col justify-between relative ${
-              selectedPlanId === "semestral"
-                ? "border-[#00a83e] shadow-xl ring-2 ring-emerald-100"
-                : "border-slate-200/90 shadow-md hover:border-emerald-300"
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-xl font-black text-slate-900">Semestral</h3>
-                <span className="text-xs font-black text-emerald-900 bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-lg">
-                  67% OFF
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-500 min-h-[32px] mb-4 leading-relaxed">
-                Compromisso semestral com desconto garantido por vaga.
-              </p>
-
-              <div className="my-4 p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200 text-center">
-                <div className="flex items-center justify-center gap-2 mb-1.5">
-                  <span className="text-xs text-slate-400 font-semibold line-through">
-                    De R$ 147,50
-                  </span>
-                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                    Economize 67%
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-center gap-1">
-                  <span className="text-3xl sm:text-4xl font-black text-slate-900">R$ 47</span>
-                </div>
-                <span className="text-xs text-emerald-900 font-semibold block mt-1">
-                  / mês por colaborador
-                </span>
-              </div>
-            </div>
-
-            <a
-              href="https://lp.ceruti.ia.br/checkout?agent=campo"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleSelectPlan("semestral")}
-              className="w-full py-3.5 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center space-x-2 cursor-pointer bg-emerald-700 hover:bg-emerald-800 text-white shadow-md hover:shadow-lg active:scale-[0.98]"
-            >
-              <span>Escolher Semestral</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </motion.div>
-
-          {/* Card 3: Anual (37) - Destaque Pulsando Slow */}
-          <motion.div
-            whileHover={{ y: -4 }}
-            animate={{
-              boxShadow: [
-                "0 0 0 0px rgba(0, 168, 62, 0.45), 0 12px 30px -4px rgba(0, 168, 62, 0.2)",
-                "0 0 0 10px rgba(0, 168, 62, 0.15), 0 24px 45px -4px rgba(0, 168, 62, 0.38)",
-                "0 0 0 0px rgba(0, 168, 62, 0.45), 0 12px 30px -4px rgba(0, 168, 62, 0.2)",
-              ],
-            }}
-            transition={{
-              duration: 3,
-              repeat: Infinity,
-              ease: "easeInOut",
-            }}
-            className="bg-gradient-to-b from-emerald-50/50 via-white to-white rounded-3xl p-6 sm:p-7 border-2 border-[#00a83e] transition-all flex flex-col justify-between relative shadow-xl ring-2 ring-emerald-500/30"
-          >
-            {/* Tag Destaque - Melhor Custo-Benefício Bem Destacado */}
-            <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-gradient-to-r from-emerald-600 via-[#00a83e] to-emerald-500 text-white text-[11px] font-black uppercase tracking-wider px-4 py-1.5 rounded-full shadow-lg shadow-emerald-600/40 flex items-center gap-1.5 ring-2 ring-white z-20">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-spin" style={{ animationDuration: '6s' }} />
-              <span className="drop-shadow-xs">Melhor Custo-Benefício</span>
-            </div>
-
-            <div className="pt-2">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-xl font-black text-slate-900">Anual</h3>
-                <span className="text-xs font-black text-white bg-emerald-600 px-3 py-1 rounded-lg shadow-xs">
-                  74% OFF
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-600 min-h-[32px] mb-4 leading-relaxed font-medium">
-                Maior economia para o seu agronegócio com compromisso anual.
-              </p>
-
-              <div className="my-4 p-4 bg-emerald-100/90 rounded-2xl border-2 border-emerald-300 text-center shadow-xs">
-                <div className="flex items-center justify-center gap-2 mb-1.5">
-                  <span className="text-xs text-slate-500 font-bold line-through">
-                    De R$ 147,50
-                  </span>
-                  <span className="text-[10px] font-black text-emerald-950 bg-emerald-200/90 px-2 py-0.5 rounded-md">
-                    Economize 74%
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-center gap-1">
-                  <span className="text-4xl font-black text-[#00a83e] tracking-tight">R$ 37</span>
-                </div>
-                <span className="text-xs text-emerald-950 font-black block mt-1">
-                  / mês por colaborador
-                </span>
-              </div>
-            </div>
-
-            <a
-              href="https://lp.ceruti.ia.br/checkout?agent=campo"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleSelectPlan("anual")}
-              className="w-full py-3.5 px-4 rounded-xl font-black text-xs transition-all flex items-center justify-center space-x-2 cursor-pointer bg-[#00a83e] hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 text-white shadow-md active:scale-[0.98]"
-            >
-              <span>Escolher Anual</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </motion.div>
-        </div>
-      </div>
+  return <div className="mx-auto w-full max-w-[1440px] space-y-6">
+    <nav aria-label="Seções de planos e assinatura" role="tablist" className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70">
+      {planAreas.map(({ id, label, Icon }, index) => <button key={id} id={`billing-area-${id}`} type="button" role="tab" aria-controls="billing-area-panel" aria-selected={area === id} tabIndex={area === id ? 0 : -1} onKeyDown={(event) => moveTab(event, index)} onClick={() => chooseArea(id)} className={`relative inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 sm:px-4 ${area === id ? "text-slate-950" : "text-slate-500 hover:text-slate-800"}`}>
+        {area === id && <motion.span layoutId="billing-active-tab" transition={{ duration: reduceMotion ? 0 : 0.22, ease: "easeOut" }} className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-slate-200/70" aria-hidden="true" />}
+        <Icon className="relative h-4 w-4" aria-hidden="true" /><span className="relative">{label}</span>
+      </button>)}
+    </nav>
+    <div id="billing-area-panel" role="tabpanel" aria-labelledby={`billing-area-${area}`} className="min-w-0">
+      <AnimatePresence mode="wait" initial={false}><motion.div key={area} initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, y: -3 }} transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}><PlansSummaryContent state={state} area={area} accessToken={accessToken} organizationId={organizationId} onRetry={() => setRetry((value) => value + 1)} onManageTeam={onManageTeam} canPurchaseLicenses={canPurchaseLicenses} onAddLicenses={onAddLicenses} /></motion.div></AnimatePresence>
     </div>
-  );
+  </div>;
 }

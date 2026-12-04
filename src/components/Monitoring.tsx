@@ -1,943 +1,452 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AlertTriangle, CalendarDays, Check, ChevronDown, MessageSquareText, RefreshCw, Search, ShieldAlert, Target, Users, LoaderCircle } from 'lucide-react';
+
+import { getDashboardMonitoring, getTeamMembers } from '../auth/api';
+import { loadAllTeamMembers, sortMonitoringMembers, teamPhoneDisplay, type TeamMember } from '../dashboard/team';
 import {
-  Users,
-  Calendar,
-  Sparkles,
-  TrendingUp,
-  MessageSquare,
-  ShieldAlert,
-  Clock,
-  Filter,
-  CheckCircle2,
-  ChevronRight,
-  Activity,
-  Flame,
-  Zap,
-  Tablet,
-  Search,
-  ArrowUpRight,
-  Target,
-  BarChart3,
-  CalendarRange,
-  X,
-  AlertTriangle,
-  Lightbulb,
-  Award,
-  ChevronDown,
-  Phone,
-  Check
-} from 'lucide-react';
-import { Salesperson, UsagePoint, ObjectionData, ConversationSession } from '../types';
-import { enrichSalespersonWithMonitoring } from '../data/monitoringData';
-import { TabletChatModal } from './TabletChatModal';
+  monitoringErrorState,
+  monitoringMemberPickerLayout,
+  monitoringObjectionSummary,
+  type DashboardMonitoring,
+  type DashboardMonitoringPeriod,
+  monitoringPeriodCountLabel,
+  monitoringPeriodLabel,
+  type MonitoringErrorState,
+} from '../dashboard/monitoring';
+import { LoadingSkeleton } from './LoadingSkeleton';
+import { dashboardKeys, dashboardKeysInclude } from '../dashboard/keys';
+import { dashboardDataCache } from '../dashboard/cache';
+import { shouldRefreshConversationHistory, subscribeDashboardInvalidation } from '../dashboard/events';
+import { PeriodSelector } from './PeriodSelector';
+import { isOrganizationOwner, loadMembersWithSelfFallback, teamMemberFromActiveMembership } from '../dashboard/role-scope';
+import { formatPhoneE164 } from '../dashboard/phone-format';
+
+const ConversationHistoryDialog = lazy(() => import('./ConversationHistoryDialog').then((module) => ({ default: module.ConversationHistoryDialog })));
 
 interface MonitoringProps {
-  salespeople: Salesperson[];
+  accessToken: string;
+  organizationId: string;
+  roles?: readonly string[];
+  currentMembershipId?: string;
+  currentUserName?: string;
+  monitoringPeriod: DashboardMonitoringPeriod;
+  onMonitoringPeriodChange(period: DashboardMonitoringPeriod): void;
 }
 
-export function Monitoring({ salespeople }: MonitoringProps) {
-  // Enriquecer vendedores com telemetria analítica individual
-  const enrichedSalespeople = useMemo(() => {
-    return salespeople.map((p) => enrichSalespersonWithMonitoring(p));
-  }, [salespeople]);
+type MemberStatus = 'loading' | 'ready' | 'empty' | 'error' | 'invalid';
 
-  // Vendedor selecionado atualmente
-  const [selectedSalespersonId, setSelectedSalespersonId] = useState<string>(
-    enrichedSalespeople[0]?.id || '1'
+function isInvalidTeamResponse(error: unknown) {
+  const candidate = error as { name?: unknown; code?: unknown } | null;
+  return candidate?.name === 'TeamContractError' || candidate?.code === 'INVALID_API_RESPONSE';
+}
+
+const MonitoringMemberOption = memo(function MonitoringMemberOption({ member, selected, onSelect }: { member: TeamMember; selected: boolean; onSelect: (membershipId: string) => void }) {
+  return <button type="button" role="option" aria-selected={selected} onClick={() => onSelect(member.membershipId)} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 5.5rem' }} className={`flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${selected ? 'border border-emerald-200 bg-emerald-50' : 'hover:bg-slate-50'}`}>
+    <span className="flex min-w-0 items-center gap-3">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-600">{member.name.slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
+      <span className="min-w-0"><span className="block break-words text-sm font-bold leading-5 text-slate-800">{member.name}</span><span className="block break-words text-xs text-slate-600 [overflow-wrap:anywhere]">{teamPhoneDisplay(member)}</span><span className="mt-0.5 block text-[11px] text-slate-500">{member.roleLabel} · {member.membershipStatusLabel}</span></span>
+    </span>
+    {selected && <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />}
+  </button>;
+});
+
+function metricNumber(value: number) {
+  return value.toLocaleString('pt-BR');
+}
+
+function metricAverage(value: number) {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function CardError({ error, onRetry }: { error: MonitoringErrorState | null; onRetry: () => void }) {
+  if (!error) return null;
+  return <p className="mt-3 text-xs text-rose-700" role="alert">Não foi possível atualizar este card. <button type="button" onClick={onRetry} className="font-bold underline">Tentar novamente</button></p>;
+}
+
+export function MonitoringPageHeader({ selectedMemberName, selectedMemberPhone, isCurrentUser = false, statusLabel, lastUsageAt, children, actions }: { selectedMemberName: string; selectedMemberPhone?: string | null; isCurrentUser?: boolean; statusLabel?: string; lastUsageAt?: string | null; children?: ReactNode; actions?: ReactNode }) {
+  const lastUsageLabel = lastUsageAt
+    ? new Date(lastUsageAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : 'Ainda não disponível';
+  return (
+    <header className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
+      <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Colaborador em análise individual</p>
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-4 xl:flex-row sm:items-center">
+          <div className="min-w-0 flex-1" aria-label={isCurrentUser ? `Vendedor atual: ${selectedMemberName}` : `Selecionar colaborador. Selecionado: ${selectedMemberName}`}>
+            {isCurrentUser ? <div className="flex min-h-11 w-fit max-w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-xs font-black text-white">{selectedMemberName.slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
+              <span className="min-w-0">
+                <span className="flex min-w-0 items-center gap-1 text-sm font-bold text-slate-900"><span className="truncate">{selectedMemberName}</span><span className="shrink-0 text-xs font-semibold text-slate-500">· Você</span></span>
+                <span className="block truncate text-[11px] font-medium text-slate-500">{selectedMemberPhone || 'Telefone não disponível'}</span>
+              </span>
+            </div> : children}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:pl-1">
+            <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusLabel === 'Ativo' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}><span className={`h-1.5 w-1.5 rounded-full ${statusLabel === 'Ativo' ? 'bg-emerald-500' : 'bg-slate-400'}`} aria-hidden="true" />{statusLabel ?? 'Status indisponível'}</span>
+            <div className="border-l border-slate-200 pl-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Último uso</p>
+              <p className="text-xs font-semibold text-slate-600">{lastUsageLabel}</p>
+            </div>
+          </div>
+        </div>
+        {actions && <div className="flex w-full flex-wrap items-center justify-start gap-2 xl:w-auto xl:justify-end">{actions}</div>}
+      </div>
+    </header>
   );
+}
 
-  // Estados para o Seletor Moderno de Vendedor com Busca (Lupa)
-  const [isSellerDropdownOpen, setIsSellerDropdownOpen] = useState<boolean>(false);
-  const [sellerSearchTerm, setSellerSearchTerm] = useState<string>('');
-  const sellerDropdownRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+export function ErrorPanel({ error, onRetry }: { error: MonitoringErrorState; onRetry: () => void }) {
+  const message = error.kind === 'invalid'
+    ? 'A resposta do Monitoramento é inválida.'
+    : error.kind === 'seller-gone'
+      ? 'Este vendedor não está mais disponível para Monitoramento.'
+      : error.kind === 'organization-selection'
+        ? 'Selecione uma organização para visualizar o Monitoramento.'
+        : error.kind === 'forbidden'
+          ? 'Você não tem acesso ao Monitoramento desta organização.'
+          : 'Não foi possível carregar o Monitoramento.';
+  return (
+    <section className="flex min-h-[280px] w-full flex-col items-center justify-center rounded-3xl border border-rose-200 bg-white p-8 text-center">
+      <AlertTriangle className="h-8 w-8 text-rose-500" aria-hidden="true" />
+      <p className="mt-3 font-semibold text-slate-700">{message}</p>
+      <button type="button" onClick={onRetry} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#00a83e] px-4 py-2 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+        <RefreshCw className="h-4 w-4" aria-hidden="true" /> Tentar novamente
+      </button>
+    </section>
+  );
+}
 
-  // Fechar seletor ao clicar fora
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (sellerDropdownRef.current && !sellerDropdownRef.current.contains(event.target as Node)) {
-        setIsSellerDropdownOpen(false);
-      }
-    }
-    if (isSellerDropdownOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      // Focar automaticamente no campo de pesquisa
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isSellerDropdownOpen]);
+export function EmptyPanel() {
+  return (
+    <section className="flex min-h-[280px] w-full flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white p-8 text-center">
+      <Users className="h-9 w-9 text-slate-300" aria-hidden="true" />
+      <h2 className="mt-3 text-lg font-bold text-slate-800">Nenhum membro disponível</h2>
+      <p className="mt-1 max-w-md text-sm text-slate-500">A lista de equipe não retornou membros para exibir neste momento.</p>
+    </section>
+  );
+}
 
-  // Lista de vendedores filtrados pela barra de busca
-  const filteredSalespeople = useMemo(() => {
-    const q = sellerSearchTerm.toLowerCase().trim();
-    if (!q) return enrichedSalespeople;
-    return enrichedSalespeople.filter(
-      (person) =>
-        person.name.toLowerCase().includes(q) ||
-        person.whatsapp.toLowerCase().includes(q)
-    );
-  }, [enrichedSalespeople, sellerSearchTerm]);
+function MonitoringSkeleton() {
+  return (
+    <div className="w-full space-y-6" aria-busy="true">
+      <span className="sr-only" role="status">Carregando vendedores</span>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <section key={index} className="min-h-[150px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-hidden="true">
+            <LoadingSkeleton className="h-4 w-28 rounded" />
+            <LoadingSkeleton className="mt-6 h-10 w-24 rounded-lg" />
+            <LoadingSkeleton className="mt-3 h-3 w-36 rounded" />
+          </section>
+        ))}
+      </div>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-hidden="true">
+        <LoadingSkeleton className="h-5 w-48 rounded" />
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {Array.from({ length: 3 }, (_, index) => <LoadingSkeleton key={index} className="h-20 rounded-xl" />)}
+        </div>
+      </section>
+    </div>
+  );
+}
 
-  const currentSalesperson = useMemo(() => {
-    return (
-      enrichedSalespeople.find((p) => p.id === selectedSalespersonId) ||
-      enrichedSalespeople[0]
-    );
-  }, [enrichedSalespeople, selectedSalespersonId]);
+function PlansKpiCard({ data, period, dataPeriod = period, fetching, error, onRetry }: { data: DashboardMonitoring | null; period: DashboardMonitoringPeriod; dataPeriod?: DashboardMonitoringPeriod; fetching: boolean; error?: MonitoringErrorState | null; onRetry?(): void }) {
+  return (
+    <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-white p-5 shadow-sm sm:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="pt-2 text-sm font-bold text-slate-800">Quantidade de planos gerados</h2>
+        <span className="rounded-xl bg-[#00a83e] p-2.5 text-white"><Target className="h-5 w-5" aria-hidden="true" /></span>
+      </div>
+      {data ? <div className={fetching ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={fetching}><p className="mt-5 text-5xl font-black tracking-tight text-slate-900">{metricNumber(data.activity.plansGenerated)}</p><p className="mt-2 text-sm font-medium text-slate-500">{monitoringPeriodCountLabel(data.activity.plansGenerated, dataPeriod)}</p>{!isSamePeriod(period, dataPeriod) && <p className="mt-1 text-xs text-slate-400" role="status">Atualizando para {monitoringPeriodLabel(period)}</p>}</div> : <div className="mt-5 h-20 animate-pulse rounded-xl bg-emerald-50" aria-label="Carregando planos" />}
+      <CardError error={error ?? null} onRetry={onRetry ?? (() => {})} />
+    </section>
+  );
+}
 
-  // Filtro de período para os gráficos de atividade (7 dias, 15 dias, 30 dias, personalizado)
-  const [periodFilter, setPeriodFilter] = useState<'7' | '15' | '30' | 'custom'>('7');
-  const [customDays, setCustomDays] = useState<number>(14);
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
-  const [startDate, setStartDate] = useState<string>('2026-08-20');
-  const [endDate, setEndDate] = useState<string>('2026-09-04');
+function isSamePeriod(left: DashboardMonitoringPeriod, right: DashboardMonitoringPeriod) {
+  return typeof left === 'string' ? left === right : typeof right !== 'string' && left.from === right.from && left.to === right.to;
+}
 
-  // Filtro de período para o card de Quantidade de Planos
-  const [plansPeriodFilter, setPlansPeriodFilter] = useState<'7' | '15' | '30' | 'custom'>('30');
-  const [plansCustomDays, setPlansCustomDays] = useState<number>(14);
-  const [isPlansDatePickerOpen, setIsPlansDatePickerOpen] = useState<boolean>(false);
-  const [plansStartDate, setPlansStartDate] = useState<string>('2026-08-20');
-  const [plansEndDate, setPlansEndDate] = useState<string>('2026-09-04');
-
-  // Aplicar intervalo customizado para Planos
-  const handleApplyPlansCustomDates = () => {
-    if (plansStartDate && plansEndDate) {
-      const start = new Date(plansStartDate);
-      const end = new Date(plansEndDate);
-      const diffTime = Math.abs(end.getTime() - start.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-      setPlansCustomDays(Math.min(30, Math.max(1, diffDays)));
-      setPlansPeriodFilter('custom');
-      setIsPlansDatePickerOpen(false);
-    }
-  };
-
-  // Cálculo dinâmico de planos gerados conforme o período
-  const currentPlansData = useMemo(() => {
-    const monthlyBase = currentSalesperson.plansGeneratedMonth || 82;
-    if (plansPeriodFilter === '7') {
-      return {
-        count: Math.round((monthlyBase / 30) * 7) || 19,
-        label: 'nos últimos 7 dias',
-      };
-    }
-    if (plansPeriodFilter === '15') {
-      return {
-        count: Math.round((monthlyBase / 30) * 15) || 41,
-        label: 'nos últimos 15 dias',
-      };
-    }
-    if (plansPeriodFilter === '30') {
-      return {
-        count: monthlyBase,
-        label: 'neste mês (30 dias)',
-      };
-    }
-    return {
-      count: Math.max(1, Math.round((monthlyBase / 30) * plansCustomDays)),
-      label: `em ${plansCustomDays} dias`,
-    };
-  }, [currentSalesperson.plansGeneratedMonth, plansPeriodFilter, plansCustomDays]);
-
-  // Estado para o Tablet Modal
-  const [isTabletModalOpen, setIsTabletModalOpen] = useState<boolean>(false);
-  const [targetSessionId, setTargetSessionId] = useState<string | undefined>(undefined);
-
-  // Estado para filtro de severidade no mapa de objeções (Todas, Alta, Média, Baixa)
-  const [objectionSeverityFilter, setObjectionSeverityFilter] = useState<'all' | 'alta' | 'media' | 'baixa'>('all');
-
-  // Contadores e lista filtrada de objeções por severidade
-  const severityCounts = useMemo(() => {
-    const list = currentSalesperson.objections || [];
-    return {
-      all: list.length,
-      alta: list.filter((o) => o.severity === 'alta').length,
-      media: list.filter((o) => o.severity === 'media').length,
-      baixa: list.filter((o) => o.severity === 'baixa').length,
-    };
-  }, [currentSalesperson.objections]);
-
-  const filteredObjections = useMemo(() => {
-    const list = currentSalesperson.objections || [];
-    if (objectionSeverityFilter === 'all') return list;
-    return list.filter((o) => o.severity === objectionSeverityFilter);
-  }, [currentSalesperson.objections, objectionSeverityFilter]);
-
-  // Filtrar os pontos de dados da linha do tempo conforme o período selecionado
-  const timelineData = useMemo(() => {
-    const fullTimeline = currentSalesperson.usageTimeline || [];
-    let sliceCount = 7;
-    if (periodFilter === '15') sliceCount = 15;
-    if (periodFilter === '30') sliceCount = 30;
-    if (periodFilter === 'custom') sliceCount = Math.min(fullTimeline.length, Math.max(3, customDays));
-
-    return fullTimeline.slice(-sliceCount);
-  }, [currentSalesperson.usageTimeline, periodFilter, customDays]);
-
-  // Métricas agregadas do período selecionado
-  const periodMetrics = useMemo(() => {
-    const totalInteractions = timelineData.reduce((acc, curr) => acc + curr.interactionsCount, 0);
-    const totalPlans = timelineData.reduce((acc, curr) => acc + curr.plansCount, 0);
-    const avgInteractions = timelineData.length > 0 ? (totalInteractions / timelineData.length).toFixed(1) : '0';
-    const avgPlans = timelineData.length > 0 ? (totalPlans / timelineData.length).toFixed(1) : '0';
-    const maxInteractions = Math.max(...timelineData.map((d) => d.interactionsCount), 1);
-    const daysActive = timelineData.filter((d) => d.interactionsCount > 0).length;
-
-    // Horários de maior uso no período
-    const allHours = timelineData.flatMap((d) => d.activeHours);
-    const morningCount = allHours.filter((h) => {
-      const hour = parseInt(h.split(':')[0], 10);
-      return hour >= 8 && hour < 12;
-    }).length;
-    const afternoonCount = allHours.filter((h) => {
-      const hour = parseInt(h.split(':')[0], 10);
-      return hour >= 12 && hour < 18;
-    }).length;
-    const nightCount = allHours.filter((h) => {
-      const hour = parseInt(h.split(':')[0], 10);
-      return hour >= 18;
-    }).length;
-
-    return {
-      totalInteractions,
-      totalPlans,
-      avgInteractions,
-      avgPlans,
-      maxInteractions,
-      daysActive,
-      morningCount,
-      afternoonCount,
-      nightCount,
-    };
-  }, [timelineData]);
-
-  // Aplicar intervalo customizado
-  const handleApplyCustomDates = () => {
-    if (startDate && endDate) {
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      const diffTime = Math.abs(end.getTime() - start.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-      setCustomDays(Math.min(30, Math.max(3, diffDays)));
-      setPeriodFilter('custom');
-      setIsDatePickerOpen(false);
-    }
-  };
-
-  const handleOpenTablet = (sessionId?: string) => {
-    setTargetSessionId(sessionId);
-    setIsTabletModalOpen(true);
-  };
-
-  // Animações para a página
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.07 },
-    },
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 14 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] },
-    },
-  };
+function ActivitySummary({ data, period, dataPeriod = period, fetching, error, onRetry }: { data: DashboardMonitoring | null; period: DashboardMonitoringPeriod; dataPeriod?: DashboardMonitoringPeriod; fetching: boolean; error?: MonitoringErrorState | null; onRetry?(): void }) {
+  if (!data) return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-bold text-slate-900">Atividade no período</h2><div className="mt-5 h-28 animate-pulse rounded-xl bg-slate-100" aria-label="Carregando atividade" /><CardError error={error ?? null} onRetry={onRetry ?? (() => {})} /></section>;
+  const metrics = [
+    { label: 'Dias com atividade', value: `${metricNumber(data.activity.activeDays)} de ${metricNumber(data.activity.periodDays)} dias`, icon: CalendarDays, tone: 'blue' },
+    { label: 'Média por dia', value: `${metricAverage(data.activity.averagePlansPerDay)} / dia`, icon: Users, tone: 'purple' },
+    { label: 'Média por dia ativo', value: metricAverage(data.activity.averagePlansPerActiveDay), icon: CalendarDays, tone: 'amber' },
+  ];
 
   return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="space-y-6 sm:space-y-8 flex-1 flex flex-col pb-8"
-    >
-      {/* ================= BARRA SUPERIOR: SELETOR DE VENDEDOR & AÇÕES RÁPIDAS ================= */}
-      <motion.div
-        variants={itemVariants}
-        className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-      >
-        {/* Lado Esquerdo: Identificação do Colaborador e Switcher Moderno */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
-          <div className="relative" ref={sellerDropdownRef}>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-              Colaborador em Análise Individual:
-            </span>
-            
-            <div className="flex items-center space-x-2">
-              {/* Botão Gatilho Moderno */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSellerDropdownOpen(!isSellerDropdownOpen);
-                  setSellerSearchTerm('');
-                }}
-                className={`min-w-[270px] sm:min-w-[310px] px-3.5 py-2 bg-slate-50 hover:bg-white border rounded-2xl flex items-center justify-between gap-3 text-left transition-all shadow-2xs group cursor-pointer ${
-                  isSellerDropdownOpen
-                    ? 'border-[#00a83e] ring-2 ring-[#00a83e]/15 bg-white'
-                    : 'border-slate-200 hover:border-[#00a83e]/70'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#00a83e] to-emerald-700 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                    {currentSalesperson.name.charAt(0)}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-sm font-bold text-slate-900 group-hover:text-[#00a83e] transition-colors truncate block">
-                      {currentSalesperson.name}
-                    </span>
-                    <span className="text-[11px] text-slate-500 font-mono block truncate">
-                      {currentSalesperson.whatsapp}
-                    </span>
-                  </div>
-                </div>
+    <section className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 ${fetching ? 'opacity-60' : ''}`} aria-busy={fetching}>
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <h2 className="font-bold text-slate-900">Atividade no período</h2>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {metrics.map(({ label, value, icon: Icon, tone }) => (
+            <div key={label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex items-center gap-2"><span className={`rounded-lg p-1.5 ${tone === 'blue' ? 'bg-blue-100 text-blue-700' : tone === 'purple' ? 'bg-purple-100 text-purple-700' : 'bg-amber-100 text-amber-700'}`}><Icon className="h-4 w-4" aria-hidden="true" /></span><span className="text-xs font-bold text-slate-600">{label}</span></div>
+              <p className="mt-4 text-2xl font-black tracking-tight text-slate-900">{value}</p>
+              {label === 'Média por dia' && <p className="mt-1 text-[11px] text-slate-500">Média de planos gerados por dia</p>}
+              {label === 'Média por dia ativo' && <p className="mt-1 text-[11px] text-slate-500">Média considerando somente dias com atividade</p>}
+            </div>
+          ))}
+      </div>
+      {!isSamePeriod(period, dataPeriod) && <p className="mt-3 text-xs text-slate-400" role="status">Atualizando para {monitoringPeriodLabel(period)}</p>}
+      <CardError error={error ?? null} onRetry={onRetry ?? (() => {})} />
+    </section>
+  );
+}
 
-                <div className="flex items-center space-x-1.5 shrink-0">
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      isSellerDropdownOpen ? 'rotate-180 text-[#00a83e]' : 'text-slate-400 group-hover:text-slate-600'
-                    }`}
-                  />
-                </div>
+type ObjectionFilter = 'ALL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+function ObjectionsMap({ data, period, dataPeriod = period, fetching, error, onRetry }: { data: DashboardMonitoring | null; period: DashboardMonitoringPeriod; dataPeriod?: DashboardMonitoringPeriod; fetching: boolean; error?: MonitoringErrorState | null; onRetry?(): void }) {
+  const [filter, setFilter] = useState<ObjectionFilter>('ALL');
+  const objections = data?.objections ?? [];
+  const severitySummary = monitoringObjectionSummary(objections);
+  const totalOccurrences = objections.reduce((total, item) => total + item.occurrences, 0);
+  const filters = [
+    { key: 'ALL' as const, label: 'Todas', count: totalOccurrences, style: 'border-slate-300 bg-slate-100 text-slate-700', selected: 'border-slate-400 bg-slate-200 text-slate-900' },
+    { key: 'HIGH' as const, label: 'Alta', count: severitySummary.HIGH, style: 'border-rose-300 bg-rose-50 text-rose-800', selected: 'border-rose-600 bg-rose-600 text-white' },
+    { key: 'MEDIUM' as const, label: 'Média', count: severitySummary.MEDIUM, style: 'border-amber-300 bg-amber-50 text-amber-800', selected: 'border-amber-500 bg-amber-500 text-white' },
+    { key: 'LOW' as const, label: 'Baixa', count: severitySummary.LOW, style: 'border-blue-300 bg-blue-50 text-blue-800', selected: 'border-blue-600 bg-blue-600 text-white' },
+  ];
+  const visibleObjections = filter === 'ALL' ? objections : objections.filter((item) => item.severity === filter);
+
+  return (
+    <section className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 ${fetching ? 'opacity-60' : ''}`} aria-busy={fetching}>
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-wrap items-center gap-3"><div className="flex items-center gap-2.5"><ShieldAlert className="h-5 w-5 text-amber-500" aria-hidden="true" /><h2 className="font-bold text-slate-900">Mapa de objeções trazidas pelo colaborador</h2></div></div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar objeções por severidade">
+          {filters.map((item) => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${filter === item.key ? item.selected : item.style}`}>{item.key !== 'ALL' && <span className={`h-1.5 w-1.5 rounded-full ${filter === item.key ? 'bg-white' : item.key === 'HIGH' ? 'bg-rose-600' : item.key === 'MEDIUM' ? 'bg-amber-500' : 'bg-blue-600'}`} aria-hidden="true" />}{item.label} <span className="tabular-nums">{metricNumber(item.count)}</span></button>)}
+        </div>
+      </div>
+      {!data ? <div className="mt-5 h-24 animate-pulse rounded-xl bg-slate-100" aria-label="Carregando objeções" /> : data.objections.length === 0 ? <p className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">Nenhuma objeção registrada neste período.</p> : visibleObjections.length === 0 ? <p className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">Nenhuma objeção nesta severidade.</p> : (
+        <div className="mt-5 space-y-3">
+          {visibleObjections.map((item) => {
+            const percentage = totalOccurrences ? (item.occurrences / totalOccurrences) * 100 : 0;
+            const severityStyle = item.severity === 'HIGH' ? 'border-rose-200 bg-rose-50 text-rose-700' : item.severity === 'MEDIUM' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-blue-200 bg-blue-50 text-blue-700';
+            const severityLabel = item.severity === 'HIGH' ? 'Alta' : item.severity === 'MEDIUM' ? 'Média' : 'Baixa';
+            const categoryTitle = item.categoryMetadata?.label ?? (item.category === null ? 'Sem categoria' : 'Categoria não identificada');
+            const categoryDescription = item.categoryMetadata?.description;
+            return <article key={`${item.category}-${item.severity}`} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="min-w-0"><h3 className="text-sm font-bold text-slate-900">{categoryTitle}</h3>{categoryDescription && <p className="mt-1 text-xs text-slate-600">{categoryDescription}</p>}</div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className={`w-fit rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${severityStyle}`}>Severidade {severityLabel}</span><p className="shrink-0 text-xs font-semibold text-slate-700">{metricNumber(item.occurrences)} ocorrências <span className="ml-1 font-bold text-emerald-700">({metricNumber(Math.round(percentage))}%)</span></p></div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label={`${categoryTitle}: ${Math.round(percentage)}% das ocorrências`} aria-valuenow={Math.round(percentage)} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-500" style={{ width: `${percentage}%` }} /></div>
+            </article>;
+          })}
+        </div>
+      )}
+      {data && !isSamePeriod(period, dataPeriod) && <p className="mt-3 text-xs text-slate-400" role="status">Atualizando para {monitoringPeriodLabel(period)}</p>}
+      <CardError error={error ?? null} onRetry={onRetry ?? (() => {})} />
+    </section>
+  );
+}
+
+export function MonitoringContent({ data }: { data: DashboardMonitoring }) {
+  const period: DashboardMonitoringPeriod = '7d';
+  return <div className="w-full space-y-5" aria-label="Métricas agregadas de Monitoramento">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.72fr)_minmax(0,1fr)]">
+      <PlansKpiCard data={data} period={period} dataPeriod={period} fetching={false} />
+      <ActivitySummary data={data} period={period} dataPeriod={period} fetching={false} />
+    </div>
+    <ObjectionsMap data={data} period={period} fetching={false} />
+  </div>;
+}
+
+function useMonitoringSection(accessToken: string, organizationId: string, membershipId: string, section: 'plans' | 'activity' | 'objections', period: DashboardMonitoringPeriod, retry: number, invalidation: number) {
+  const queryKey = dashboardKeys.monitoringSection(organizationId, membershipId, section, period);
+  const key = JSON.stringify(queryKey);
+  const cachedSnapshotData = dashboardDataCache.getSnapshot<DashboardMonitoring>(queryKey).data;
+  const [entries, setEntries] = useState<Record<string, { data: DashboardMonitoring; period: DashboardMonitoringPeriod }>>(() => cachedSnapshotData ? { [key]: { data: cachedSnapshotData, period } } : {});
+  const [fetchingKey, setFetchingKey] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, MonitoringErrorState>>({});
+  const previous = useRef<{ organizationId: string; membershipId: string; data: DashboardMonitoring; period: DashboardMonitoringPeriod } | null>(null);
+  const cached = entries[key];
+  const result = cached ?? (previous.current?.organizationId === organizationId && previous.current.membershipId === membershipId ? previous.current : null);
+  const data = result?.data ?? null;
+  const dataPeriod = result?.period ?? period;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!membershipId) return () => { cancelled = true; };
+    const needsFetch = dashboardDataCache.isStale(queryKey);
+    setFetchingKey(needsFetch ? key : null);
+    setErrors((current) => { const next = { ...current }; delete next[key]; return next; });
+    void dashboardDataCache.fetch(queryKey, () => getDashboardMonitoring(accessToken, organizationId, membershipId, period), false,
+      dashboardKeys.monitoringRequest(organizationId, membershipId, period)).then((result) => {
+      if (cancelled) return;
+      previous.current = { organizationId, membershipId, data: result, period };
+      setEntries((current) => ({ ...current, [key]: { data: result, period } }));
+    }).catch((cause: unknown) => {
+      if (cancelled) return;
+      setErrors((current) => ({ ...current, [key]: monitoringErrorState(cause) }));
+    }).finally(() => { if (!cancelled) setFetchingKey((current) => current === key ? null : current); });
+    return () => { cancelled = true; };
+  }, [accessToken, organizationId, membershipId, section, key, period, retry, invalidation]);
+
+  return { data, dataPeriod, fetching: fetchingKey === key, error: errors[key] ?? null };
+}
+
+export function Monitoring({ accessToken, organizationId, roles = ['OWNER'], currentMembershipId = '', currentUserName = 'Usuário', monitoringPeriod, onMonitoringPeriodChange }: MonitoringProps) {
+  const isOwner = isOrganizationOwner(roles);
+  const ownMember = teamMemberFromActiveMembership({ membershipId: currentMembershipId, name: currentUserName, roles });
+  const cachedMembers = isOwner ? dashboardDataCache.getSnapshot<TeamMember[]>(dashboardKeys.monitoringMembers(organizationId)).data : [ownMember];
+  const [monitoringMembers, setMonitoringMembers] = useState<TeamMember[]>(cachedMembers ?? []);
+  const [memberStatus, setMemberStatus] = useState<MemberStatus>(cachedMembers?.length ? 'ready' : 'loading');
+  const [memberError, setMemberError] = useState<MonitoringErrorState | null>(null);
+  const [selectedMembershipId, setSelectedMembershipId] = useState<string | null>(cachedMembers?.[0]?.membershipId ?? null);
+  const [membersReload, setMembersReload] = useState(0);
+  const [monitoringRetry, setMonitoringRetry] = useState({ plans: 0, activity: 0, objections: 0 });
+  const [monitoringInvalidation, setMonitoringInvalidation] = useState(0);
+  const [memberPickerOpen, setMemberPickerOpen] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRefreshSignal, setHistoryRefreshSignal] = useState(0);
+  const memberPickerRef = useRef<HTMLDivElement>(null);
+  const selectMember = useCallback((membershipId: string) => {
+    setSelectedMembershipId(membershipId);
+    setMemberPickerOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeDashboardInvalidation((event, keys) => {
+    if (event.organizationId !== organizationId) return;
+    if (dashboardKeysInclude(keys, dashboardKeys.team(organizationId))
+      || dashboardKeysInclude(keys, dashboardKeys.monitoringMembers(organizationId))) setMembersReload((value) => value + 1);
+    if (dashboardKeysInclude(keys, dashboardKeys.monitoring(organizationId))) setMonitoringInvalidation((value) => value + 1);
+    if (shouldRefreshConversationHistory(event, organizationId, historyOpen)) setHistoryRefreshSignal((value) => value + 1);
+    });
+    return () => { unsubscribe(); };
+  }, [historyOpen, organizationId]);
+
+  useEffect(() => dashboardDataCache.watch(dashboardKeys.monitoring(organizationId)), [organizationId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (monitoringMembers.length === 0) setMemberStatus('loading');
+    setMemberError(null);
+    const memberKey = dashboardKeys.monitoringMembers(organizationId);
+    void loadMembersWithSelfFallback({ roles, own: { membershipId: currentMembershipId, name: currentUserName, roles } }, () =>
+      dashboardDataCache.fetch(memberKey, () => loadAllTeamMembers((cursor) => getTeamMembers(accessToken, organizationId, { limit: 25, cursor })).then(sortMonitoringMembers)))
+      .then(({ members, error }) => {
+        if (cancelled) return;
+        const sortedMembers = members;
+        setMonitoringMembers(sortedMembers);
+        setSelectedMembershipId((current) => sortedMembers.some((member) => member.membershipId === current)
+          ? current
+          : sortedMembers[0]?.membershipId ?? null);
+        setMemberStatus(sortedMembers.length ? 'ready' : 'empty');
+        setMemberError(error ? monitoringErrorState(error) : null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (monitoringMembers.length === 0) {
+          setMonitoringMembers([]);
+          setSelectedMembershipId(null);
+          setMemberStatus(isInvalidTeamResponse(error) ? 'invalid' : 'error');
+          setMemberError(isInvalidTeamResponse(error) ? { kind: 'invalid' } : monitoringErrorState(error));
+        } else {
+          setMemberStatus('ready');
+          setMemberError(monitoringErrorState(error));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [accessToken, currentMembershipId, currentUserName, organizationId, roles, membersReload]);
+
+  const selectedMember = useMemo(
+    () => monitoringMembers.find((member) => member.membershipId === selectedMembershipId) ?? null,
+    [monitoringMembers, selectedMembershipId],
+  );
+
+  const plansQuery = useMonitoringSection(accessToken, organizationId, selectedMember?.membershipId ?? '', 'plans', monitoringPeriod, monitoringRetry.plans, monitoringInvalidation);
+  const activityQuery = useMonitoringSection(accessToken, organizationId, selectedMember?.membershipId ?? '', 'activity', monitoringPeriod, monitoringRetry.activity, monitoringInvalidation);
+  const objectionsQuery = useMonitoringSection(accessToken, organizationId, selectedMember?.membershipId ?? '', 'objections', monitoringPeriod, monitoringRetry.objections, monitoringInvalidation);
+  const monitoringSeller = [plansQuery.data, activityQuery.data, objectionsQuery.data]
+    .find((data) => data?.seller.id === selectedMember?.membershipId);
+
+  const filteredMembers = useMemo(() => {
+    const query = memberQuery.trim().toLocaleLowerCase('pt-BR');
+    if (!query) return monitoringMembers;
+    return monitoringMembers.filter((member) => member.name.toLocaleLowerCase('pt-BR').includes(query)
+      || teamPhoneDisplay(member).toLocaleLowerCase('pt-BR').includes(query));
+  }, [memberQuery, monitoringMembers]);
+
+  useEffect(() => {
+    if (!memberPickerOpen) return undefined;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (memberPickerRef.current && !memberPickerRef.current.contains(event.target as Node)) {
+        setMemberPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, [memberPickerOpen]);
+
+  function retryMembers() {
+    setMembersReload((value) => value + 1);
+    setMonitoringRetry((value) => ({ plans: value.plans + 1, activity: value.activity + 1, objections: value.objections + 1 }));
+  }
+
+  if (memberStatus === 'loading') return <MonitoringSkeleton />;
+  if (memberStatus === 'empty') return <EmptyPanel />;
+  if (memberStatus === 'error' || memberStatus === 'invalid') return <ErrorPanel error={memberError ?? { kind: 'error' }} onRetry={retryMembers} />;
+  if (!selectedMember) return <EmptyPanel />;
+
+  const retrySection = (section: 'plans' | 'activity' | 'objections') => setMonitoringRetry((value) => ({ ...value, [section]: value[section] + 1 }));
+
+
+  return (
+    <div className="w-full space-y-5 sm:space-y-6">
+      <MonitoringPageHeader selectedMemberName={selectedMember.name} selectedMemberPhone={monitoringSeller?.seller.phoneE164 ? formatPhoneE164(monitoringSeller.seller.phoneE164) ?? monitoringSeller.seller.phoneE164 : teamPhoneDisplay(selectedMember)} isCurrentUser={!isOwner} statusLabel={selectedMember.membershipStatusLabel} lastUsageAt={monitoringSeller?.seller.lastUsageAt ?? null} actions={<>
+        <PeriodSelector value={monitoringPeriod} onChange={onMonitoringPeriodChange} accent="blue" ariaLabel="Período do Monitoramento" className="relative w-full max-w-[420px] xl:w-[320px]" />
+        <button type="button" aria-haspopup="dialog" aria-controls="conversation-history-dialog" onClick={() => setHistoryOpen(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:w-auto">
+          <MessageSquareText className="h-4 w-4 text-emerald-300" aria-hidden="true" />Abrir histórico de conversas
+        </button>
+      </>}>
+        {isOwner && <div className="w-full max-w-[420px]">
+          <label htmlFor="monitoring-seller" className="sr-only">Colaborador selecionado</label>
+          <div ref={memberPickerRef} className="relative">
+              <button id="monitoring-seller" type="button" aria-haspopup="listbox" aria-expanded={memberPickerOpen} onClick={() => setMemberPickerOpen((open) => !open)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left outline-none transition hover:border-emerald-500 hover:bg-white focus-visible:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-100">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-xs font-black text-white">{selectedMember.name.slice(0, 1).toLocaleUpperCase('pt-BR')}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-slate-900">{selectedMember.name}</span>
+                    <span className="block truncate text-[11px] font-medium text-slate-500">{teamPhoneDisplay(selectedMember)}</span>
+                  </span>
+                </span>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${memberPickerOpen ? 'rotate-180 text-emerald-600' : ''}`} aria-hidden="true" />
               </button>
-
-              <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-[#00a83e] border border-emerald-200/70 text-xs font-bold shrink-0">
-                <span className="w-2 h-2 rounded-full bg-[#00a83e] animate-pulse" />
-                <span>{currentSalesperson.status}</span>
-              </div>
-            </div>
-
-            {/* Menu Popover Flutuante com Lupa de Pesquisa */}
-            <AnimatePresence>
-              {isSellerDropdownOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
-                  className="absolute top-full left-0 mt-2 z-50 w-full sm:w-[360px] bg-white rounded-2xl shadow-2xl border border-slate-200 p-2.5 flex flex-col overflow-hidden"
-                >
-                  {/* Campo de Pesquisa com Lupa */}
-                  <div className="relative mb-2">
-                    <Search className="w-4 h-4 text-[#00a83e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      ref={searchInputRef}
-                      type="text"
-                      value={sellerSearchTerm}
-                      onChange={(e) => setSellerSearchTerm(e.target.value)}
-                      placeholder="Pesquisar por nome ou telefone..."
-                      className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00a83e]/20 focus:border-[#00a83e] focus:bg-white transition-all"
-                    />
-                    {sellerSearchTerm && (
-                      <button
-                        type="button"
-                        onClick={() => setSellerSearchTerm('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+              {memberPickerOpen && (
+                <div className={`absolute left-0 z-30 mt-2 ${monitoringMemberPickerLayout.width} flex max-h-[380px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-md shadow-slate-900/10`} role="listbox" aria-label="Membros da equipe">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-600" aria-hidden="true" />
+                    <input autoFocus value={memberQuery} onChange={(event) => setMemberQuery(event.target.value)} placeholder="Pesquisar por nome..." className="w-full rounded-xl border border-emerald-500 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-800 outline-none ring-2 ring-emerald-100 placeholder:text-slate-400" />
                   </div>
-
-                  {/* Cabeçalho informativo */}
-                  <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 pb-1.5 mb-1">
-                    <span>Equipe</span>
-                    <span className="text-slate-500 font-semibold">
-                      {filteredSalespeople.length} {filteredSalespeople.length === 1 ? 'colaborador' : 'colaboradores'}
-                    </span>
+                  <div className="flex shrink-0 items-center justify-between px-2.5 pb-1.5 pt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400"><span>Equipe</span><span>{filteredMembers.length} membros</span></div>
+                  <div className={`min-h-0 flex-1 ${monitoringMemberPickerLayout.listHeight} space-y-1 ${monitoringMemberPickerLayout.listScroll} pr-0.5`}>
+                    {filteredMembers.length ? filteredMembers.map((member) => <MonitoringMemberOption key={member.membershipId} member={member} selected={member.membershipId === selectedMember.membershipId} onSelect={selectMember} />) : <p className="px-2.5 py-5 text-center text-xs text-slate-500">Nenhum membro encontrado.</p>}
                   </div>
-
-                  {/* Lista com Rolagem Suave */}
-                  <div className="max-h-64 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
-                    {filteredSalespeople.map((person) => {
-                      const isSelected = person.id === selectedSalespersonId;
-                      return (
-                        <button
-                          key={person.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedSalespersonId(person.id);
-                            setIsSellerDropdownOpen(false);
-                          }}
-                          className={`w-full p-2.5 rounded-xl flex items-center justify-between gap-2.5 text-left transition-all ${
-                            isSelected
-                              ? 'bg-emerald-50 text-[#00a83e] border border-emerald-200/80 font-bold shadow-2xs'
-                              : 'hover:bg-slate-50 text-slate-700 border border-transparent'
-                          }`}
-                        >
-                          <div className="flex items-center space-x-2.5 min-w-0">
-                            <div
-                              className={`w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 shadow-2xs ${
-                                isSelected
-                                  ? 'bg-[#00a83e] text-white'
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {person.name.charAt(0)}
-                            </div>
-                            <div className="min-w-0">
-                              <span
-                                className={`text-xs block truncate ${
-                                  isSelected ? 'font-black text-[#00a83e]' : 'font-bold text-slate-800'
-                                }`}
-                              >
-                                {person.name}
-                              </span>
-                              <span className="text-[11px] text-slate-400 font-mono block truncate">
-                                {person.whatsapp}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center space-x-1.5 shrink-0">
-                            {person.plansGeneratedMonth !== undefined && person.plansGeneratedMonth > 0 && (
-                              <span className="hidden sm:inline-block text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md">
-                                {person.plansGeneratedMonth} planos
-                              </span>
-                            )}
-                            {isSelected && (
-                              <Check className="w-4 h-4 text-[#00a83e] shrink-0" />
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-
-                    {filteredSalespeople.length === 0 && (
-                      <div className="py-6 text-center text-xs text-slate-400 font-medium">
-                        <Search className="w-6 h-6 text-slate-300 mx-auto mb-1.5" />
-                        <p className="text-slate-600 font-bold">Nenhum colaborador encontrado</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Não encontramos resultados para "{sellerSearchTerm}"
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          <div className="h-8 w-px bg-slate-200 hidden sm:block mx-1" />
-
-          {/* Resumo Rápido do Colaborador */}
-          <div className="flex items-center gap-3 text-xs text-slate-600">
-            <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">Última Conversa</span>
-              <span className="font-semibold text-slate-700">{currentSalesperson.lastConversation}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Lado Direito: BOTÃO DESTAQUE DO POP-UP TABLET */}
-        <div className="flex items-center space-x-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleOpenTablet()}
-            className="w-full sm:w-auto px-4 py-3 rounded-xl bg-gradient-to-r from-slate-900 to-slate-800 hover:from-slate-800 hover:to-slate-700 text-white font-bold text-sm sm:text-base flex items-center justify-center space-x-2.5 shadow-md shadow-slate-900/10 hover:shadow-lg transition-all cursor-pointer group"
-          >
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform shrink-0">
-              <Tablet className="w-4 h-4" />
-            </div>
-            <span className="leading-tight font-bold">Abrir histórico de conversas</span>
-          </button>
-        </div>
-      </motion.div>
-
-      {/* ================= DOBRA 1: KPI DE QUANTIDADE DE PLANOS & FILTRO TEMPORAL ================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* KPI 1: QUANTIDADE DE PLANOS DE ARGUMENTOS GERADOS (COM FILTRO PADRÃO) */}
-        <motion.div
-          variants={itemVariants}
-          className="lg:col-span-5 bg-gradient-to-br from-emerald-500/[0.08] via-white to-emerald-50/40 rounded-2xl p-6 sm:p-7 border-2 border-emerald-500/40 shadow-md shadow-emerald-500/5 hover:border-emerald-500 hover:scale-105 hover:shadow-xl relative hover:z-10 transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-default"
-        >
-          <div className="absolute top-0 right-0 w-40 h-40 bg-emerald-400/15 rounded-full blur-2xl pointer-events-none -mr-10 -mt-10" />
-
-          {/* Cabeçalho com Título, Ícone e Filtro de Período Padrão */}
-          <div>
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-800 leading-snug">
-                Quantidade de Planos de Argumentos Gerados
-              </h3>
-              <div className="w-11 h-11 rounded-xl bg-[#00a83e] text-white flex items-center justify-center shadow-md shadow-emerald-500/30 shrink-0">
-                <Target className="w-5 h-5" />
-              </div>
-            </div>
-
-            {/* Filtro Padrão de Período */}
-            <div className="flex items-center space-x-1.5 bg-slate-100/90 backdrop-blur-xs p-1 rounded-xl border border-slate-200/80 text-xs w-fit">
-              {(['7', '15', '30'] as const).map((period) => (
-                <button
-                  key={period}
-                  type="button"
-                  onClick={() => {
-                    setPlansPeriodFilter(period);
-                    setIsPlansDatePickerOpen(false);
-                  }}
-                  className={`py-1 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    plansPeriodFilter === period
-                      ? 'bg-white text-[#00a83e] shadow-xs font-extrabold border border-emerald-100'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {period} dias
-                </button>
-              ))}
-
-              {/* Botão de Data Personalizada com Popover */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsPlansDatePickerOpen(!isPlansDatePickerOpen)}
-                  className={`py-1 px-2 rounded-lg text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer ${
-                    plansPeriodFilter === 'custom'
-                      ? 'bg-white text-[#00a83e] shadow-xs font-extrabold border border-emerald-100'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>{plansPeriodFilter === 'custom' ? `${plansCustomDays}d` : 'Personalizado'}</span>
-                </button>
-
-                {/* Popover de Data Personalizada */}
-                {isPlansDatePickerOpen && (
-                  <div className="absolute left-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-40 text-xs">
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                      <span className="font-bold text-slate-900 flex items-center space-x-1.5">
-                        <CalendarRange className="w-3.5 h-3.5 text-[#00a83e]" />
-                        <span>Janela Personalizada</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsPlansDatePickerOpen(false)}
-                        className="text-slate-400 hover:text-slate-600 p-1"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">De:</label>
-                        <input
-                          type="date"
-                          value={plansStartDate}
-                          onChange={(e) => setPlansStartDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Até:</label>
-                        <input
-                          type="date"
-                          value={plansEndDate}
-                          onChange={(e) => setPlansEndDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleApplyPlansCustomDates}
-                        className="w-full py-2 rounded-xl bg-[#00a83e] hover:bg-emerald-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                      >
-                        Aplicar Intervalo
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Área Central com Número e Rótulo Dinâmico */}
-          <div className="my-auto py-5 sm:py-6 flex flex-col justify-center">
-            <span className="text-6xl sm:text-7xl lg:text-8xl font-black tracking-tight text-slate-900 leading-none">
-              {currentPlansData.count}
-            </span>
-            <span className="text-sm sm:text-base font-bold text-slate-500 mt-2 sm:mt-3 leading-normal">
-              planos gerados {currentPlansData.label}
-            </span>
-          </div>
-        </motion.div>
-
-        {/* CONTROLES DE FILTRO DE DATA E CARDS COMPLEMENTARES DIDÁTICOS */}
-        <motion.div
-          variants={itemVariants}
-          className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:scale-105 hover:shadow-xl relative hover:z-10 transition-all duration-300 p-6 flex flex-col justify-between cursor-default"
-        >
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
-              <div>
-                <h4 className="font-bold text-slate-900 text-base">
-                  Atividade no Período
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Escolha quantos dias deseja ver para entender a rotina de uso do colaborador
-                </p>
-              </div>
-
-              {/* Botões de Seleção de Janela */}
-              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/80 text-xs">
-                {(['7', '15', '30'] as const).map((period) => (
-                  <button
-                    key={period}
-                    type="button"
-                    onClick={() => {
-                      setPeriodFilter(period);
-                      setIsDatePickerOpen(false);
-                    }}
-                    className={`py-1 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      periodFilter === period
-                        ? 'bg-white text-[#00a83e] shadow-xs font-extrabold border border-emerald-100'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {period} dias
-                  </button>
-                ))}
-
-                {/* Botão de Data Personalizada com Popover */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
-                    className={`py-1 px-2.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer ${
-                      periodFilter === 'custom'
-                        ? 'bg-white text-[#00a83e] shadow-xs font-extrabold border border-emerald-100'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{periodFilter === 'custom' ? `${customDays}d` : 'Personalizado'}</span>
-                  </button>
-
-                  {/* Popover de Data Personalizada */}
-                  {isDatePickerOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-40 text-xs">
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                        <span className="font-bold text-slate-900 flex items-center space-x-1.5">
-                          <CalendarRange className="w-3.5 h-3.5 text-[#00a83e]" />
-                          <span>Janela Personalizada</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setIsDatePickerOpen(false)}
-                          className="text-slate-400 hover:text-slate-600 p-1"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">De:</label>
-                          <input
-                            type="date"
-                            value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Até:</label>
-                          <input
-                            type="date"
-                            value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleApplyCustomDates}
-                          className="w-full py-2 rounded-xl bg-[#00a83e] hover:bg-emerald-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                        >
-                          Aplicar Intervalo
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
-              </div>
-            </div>
-
-            {/* Diagnóstico Rápido e Didático da Utilização do Vendedor no Período */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-4">
-              {/* Card 1: Dias que trabalhou */}
-              <div className="p-3.5 rounded-xl bg-blue-50/40 border border-blue-100 flex flex-col justify-between">
-                <div className="flex items-center space-x-2.5 mb-2">
-                  <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-700">Dias com atividade</span>
-                </div>
-                <div>
-                  <span className="text-2xl font-black text-slate-900 block">{periodMetrics.daysActive} de {timelineData.length} dias</span>
-                  <span className="text-[11px] text-blue-700 font-medium mt-0.5 block">
-                    {periodMetrics.daysActive === timelineData.length
-                      ? 'Entrou todos os dias'
-                      : `${Math.round((periodMetrics.daysActive / timelineData.length) * 100)}% dos dias do período`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 2: Média por dia */}
-              <div className="p-3.5 rounded-xl bg-amber-50/40 border border-amber-100 flex flex-col justify-between">
-                <div className="flex items-center space-x-2.5 mb-2">
-                  <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                    <Zap className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-700">Média por dia</span>
-                </div>
-                <div>
-                  <span className="text-2xl font-black text-slate-900 block">{periodMetrics.avgInteractions} / dia</span>
-                  <span className="text-[11px] text-slate-500 mt-0.5 block">Média de conversas diárias</span>
-                </div>
-              </div>
-            </div>
+          )}
           </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span className="text-slate-400 font-medium">Resumo do colaborador</span>
-            <span className="font-bold text-slate-700">Mostrando os últimos {timelineData.length} dias de uso</span>
-          </div>
-        </motion.div>
+        </div>}
+      </MonitoringPageHeader>
+      {memberError && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Não foi possível carregar a lista completa da equipe. Os dados individuais continuam disponíveis.</p>}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.72fr)_minmax(0,1fr)]">
+        <PlansKpiCard data={plansQuery.data} period={monitoringPeriod} dataPeriod={plansQuery.dataPeriod} fetching={plansQuery.fetching} error={plansQuery.error} onRetry={() => retrySection('plans')} />
+        <ActivitySummary data={activityQuery.data} period={monitoringPeriod} dataPeriod={activityQuery.dataPeriod} fetching={activityQuery.fetching} error={activityQuery.error} onRetry={() => retrySection('activity')} />
       </div>
-
-      {/* ================= DOBRA 2: MAPA DE OBJEÇÕES ================= */}
-      <div className="w-full">
-
-        {/* KPI 2: MAPA DE OBJEÇÕES (QUAIS AS OBJEÇÕES OS COLABORADORES ESTÃO TRAZENDO?) */}
-        <motion.div
-          variants={itemVariants}
-          className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:scale-105 hover:shadow-xl relative hover:z-10 transition-all duration-300 p-6 flex flex-col justify-between cursor-default"
-        >
-          <div>
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-6 border-b border-slate-100 pb-4">
-              <div className="flex items-center space-x-2.5">
-                <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0" />
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">
-                    Mapa de Objeções Trazidas pelo Colaborador
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Filtre por nível de severidade para identificar pontos críticos
-                  </p>
-                </div>
-              </div>
-
-              {/* 3 Filtros de Severidade (Alta, Média, Baixa) + Todas */}
-              <div className="flex items-center flex-wrap gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => setObjectionSeverityFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                    objectionSeverityFilter === 'all'
-                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                  }`}
-                  title="Ver todas as categorias de objeções"
-                >
-                  <span>Todas</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                      objectionSeverityFilter === 'all'
-                        ? 'bg-slate-100 text-slate-700'
-                        : 'bg-slate-200/70 text-slate-500'
-                    }`}
-                  >
-                    {severityCounts.all}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setObjectionSeverityFilter(
-                      objectionSeverityFilter === 'alta' ? 'all' : 'alta'
-                    )
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                    objectionSeverityFilter === 'alta'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-rose-700 hover:bg-rose-50'
-                  }`}
-                  title="Filtrar por Severidade Alta"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      objectionSeverityFilter === 'alta' ? 'bg-white' : 'bg-rose-500'
-                    }`}
-                  />
-                  <span>Alta</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                      objectionSeverityFilter === 'alta'
-                        ? 'bg-rose-700 text-white'
-                        : 'bg-rose-100 text-rose-700'
-                    }`}
-                  >
-                    {severityCounts.alta}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setObjectionSeverityFilter(
-                      objectionSeverityFilter === 'media' ? 'all' : 'media'
-                    )
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                    objectionSeverityFilter === 'media'
-                      ? 'bg-amber-500 text-white shadow-xs'
-                      : 'text-amber-800 hover:bg-amber-50'
-                  }`}
-                  title="Filtrar por Severidade Média"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      objectionSeverityFilter === 'media' ? 'bg-white' : 'bg-amber-500'
-                    }`}
-                  />
-                  <span>Média</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                      objectionSeverityFilter === 'media'
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {severityCounts.media}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setObjectionSeverityFilter(
-                      objectionSeverityFilter === 'baixa' ? 'all' : 'baixa'
-                    )
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                    objectionSeverityFilter === 'baixa'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-blue-700 hover:bg-blue-50'
-                  }`}
-                  title="Filtrar por Severidade Baixa"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      objectionSeverityFilter === 'baixa' ? 'bg-white' : 'bg-blue-500'
-                    }`}
-                  />
-                  <span>Baixa</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                      objectionSeverityFilter === 'baixa'
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-blue-100 text-blue-700'
-                    }`}
-                  >
-                    {severityCounts.baixa}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Lista Visual de Objeções com Barras Didáticas & Melhor Argumento */}
-            <div className="space-y-4">
-              {filteredObjections.length === 0 ? (
-                <div className="py-10 px-4 text-center bg-slate-50/80 rounded-2xl border border-slate-200/80">
-                  <ShieldAlert className="w-9 h-9 text-slate-300 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-800">
-                    Nenhuma objeção encontrada com severidade "{objectionSeverityFilter}"
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Não há ocorrências mapeadas para esta classificação no momento.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setObjectionSeverityFilter('all')}
-                    className="mt-3 px-3.5 py-1.5 text-xs font-bold text-[#00a83e] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 rounded-xl transition-colors"
-                  >
-                    Ver todas as objeções
-                  </button>
-                </div>
-              ) : (
-                filteredObjections.map((obj) => {
-                  const severityColor =
-                    obj.severity === 'alta'
-                      ? 'bg-rose-50 text-rose-700 border-rose-200'
-                      : obj.severity === 'media'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-blue-50 text-blue-700 border-blue-200';
-
-                  const severityLabel =
-                    obj.severity === 'alta'
-                      ? 'SEVERIDADE ALTA'
-                      : obj.severity === 'media'
-                      ? 'SEVERIDADE MÉDIA'
-                      : 'SEVERIDADE BAIXA';
-
-                  return (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.2 }}
-                      key={obj.id}
-                      className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-all"
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-sm font-bold text-slate-900">{obj.category}</span>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border ${severityColor}`}>
-                            {severityLabel}
-                          </span>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <span className="text-xs font-bold text-slate-900">{obj.count} ocorrências</span>
-                          <span className="text-xs font-black text-[#00a83e]">({obj.percentage}%)</span>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-slate-600 mb-2.5">
-                        {obj.description}
-                      </p>
-
-                      {/* Barra de Progresso da Objeção */}
-                      <div className="w-full bg-slate-200/70 h-2 rounded-full overflow-hidden">
-                        <div
-                          style={{ width: `${obj.percentage}%` }}
-                          className="h-full bg-gradient-to-r from-amber-500 to-[#00a83e] rounded-full transition-all duration-500"
-                        />
-                      </div>
-                    </motion.div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* ================= MODAL DO TABLET DE CONVERSAS ================= */}
-      <TabletChatModal
-        salesperson={currentSalesperson}
-        isOpen={isTabletModalOpen}
-        onClose={() => setIsTabletModalOpen(false)}
-        initialSessionId={targetSessionId}
-      />
-    </motion.div>
+      <ObjectionsMap data={objectionsQuery.data} period={monitoringPeriod} dataPeriod={objectionsQuery.dataPeriod} fetching={objectionsQuery.fetching} error={objectionsQuery.error} onRetry={() => retrySection('objections')} />
+      {historyOpen && <Suspense fallback={<div role="status" aria-label="Carregando histórico de conversas" className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center bg-slate-950/40 p-4"><div className="rounded-2xl bg-white px-5 py-4 text-sm font-semibold text-slate-700 shadow-xl">Carregando histórico de conversas…</div></div>}>
+        <ConversationHistoryDialog
+          key={`${organizationId}:${selectedMember.membershipId}`}
+          accessToken={accessToken}
+          organizationId={organizationId}
+          membershipId={selectedMember.membershipId}
+          member={selectedMember}
+          refreshSignal={historyRefreshSignal}
+          onClose={() => setHistoryOpen(false)}
+        />
+      </Suspense>}
+    </div>
   );
 }

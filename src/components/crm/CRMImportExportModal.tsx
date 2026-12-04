@@ -24,6 +24,8 @@ import {
   Users,
 } from "lucide-react";
 import { CRMDeal, CRMColumn, CRMTag } from "../../types";
+import type { createCrmImportClient, CrmImportExecution } from "../../dashboard/crm/imports";
+import { CRMServerImportWizard } from "./CRMServerImportWizard";
 import {
   CRMFieldKey,
   CRM_FIELDS,
@@ -36,7 +38,7 @@ import {
   ImportResult,
 } from "../../utils/crmImportExport";
 
-interface CRMImportExportModalProps {
+interface CRMLegacyImportExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   deals: CRMDeal[];
@@ -51,7 +53,7 @@ interface CRMImportExportModalProps {
   onShowToast: (msg: string) => void;
 }
 
-export const CRMImportExportModal: React.FC<CRMImportExportModalProps> = ({
+const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
   isOpen,
   onClose,
   deals,
@@ -318,7 +320,7 @@ export const CRMImportExportModal: React.FC<CRMImportExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-[var(--layer-modal)] flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
@@ -1049,3 +1051,19 @@ export const CRMImportExportModal: React.FC<CRMImportExportModalProps> = ({
     </div>
   );
 };
+
+type CRMServerImportExportModalProps = {
+  mode: "server";
+  isOpen: boolean;
+  onClose: () => void;
+  client: ReturnType<typeof createCrmImportClient>;
+  onImportSuccess: (result: CrmImportExecution) => void;
+};
+
+export function CRMImportExportModal(props: CRMLegacyImportExportModalProps | CRMServerImportExportModalProps) {
+  if (!props.isOpen) return null;
+  if ("mode" in props) {
+    return <CRMServerImportWizard client={props.client} onClose={props.onClose} onSuccess={props.onImportSuccess} />;
+  }
+  return <LegacyCRMImportExportModal {...props} />;
+}
