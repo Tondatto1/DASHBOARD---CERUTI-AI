@@ -67,11 +67,13 @@ test('eligible payment methods are displayed as fully visible accessible radio c
   assert.doesNotMatch(html, /<select[^>]*additional-license-payment-method/u);
 });
 
-test('card method stays behind its explicit secure-checkout flag', () => {
-  assert.deepEqual(seatExpansionPaymentMethods(true, undefined), ['PIX']);
-  assert.deepEqual(seatExpansionPaymentMethods(true, 'false'), ['PIX']);
-  assert.deepEqual(seatExpansionPaymentMethods(true, 'true'), ['PIX', 'CREDIT_CARD']);
-  assert.deepEqual(seatExpansionPaymentMethods(false, 'true'), []);
+test('PIX and credit card are enabled by default whenever seat expansion is enabled', () => {
+  assert.deepEqual(seatExpansionPaymentMethods(true), ['PIX', 'CREDIT_CARD']);
+  assert.deepEqual(seatExpansionPaymentMethods(false), []);
+  const dialogSource = readFileSync(new URL('../src/components/AdditionalLicensePurchaseDialog.tsx', import.meta.url), 'utf8');
+  const envExample = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  assert.doesNotMatch(dialogSource, /VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED/u);
+  assert.doesNotMatch(envExample, /VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED/u);
 });
 
 test('card checkout status never displays PIX-only payment instructions or QR code', () => {
@@ -148,8 +150,20 @@ test('pending PIX replaces the quote layout with a focused payment screen and us
   assert.match(html, /Copiar código PIX/u);
   assert.match(html, /Atualizar situação/u);
   assert.match(html, /07\/12\/2027/u);
-  assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão|Forma de pagamento|Vencimento original/u);
+  assert.match(html, /Vencimento original do contrato/u);
+  assert.match(html, /Vigência do contrato/u);
+  assert.doesNotMatch(html, /Quantidade de licenças adicionais|Resumo da expansão|Forma de pagamento/u);
   assert.doesNotMatch(html, /Cancelar pedido/u);
+});
+
+test('pending PIX shows an animated QR skeleton while the image is not available yet', () => {
+  const html = render({ kind: 'payment_pending', expansion: {
+    ...expansionFixture, status: 'PAYMENT_PENDING', paymentMethod: 'PIX',
+    pix: { payload: 'pix-payload', encodedImage: '', expiresAt: '2027-12-07T23:59:00.000Z' },
+  } });
+  assert.match(html, /Carregando QR Code/u);
+  assert.match(html, /animate-pulse/u);
+  assert.doesNotMatch(html, /QR Code indisponível/u);
 });
 
 test('checkout creation states never claim that payment was received or confirmed', () => {

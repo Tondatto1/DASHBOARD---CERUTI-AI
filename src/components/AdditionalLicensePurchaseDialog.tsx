@@ -107,6 +107,9 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
   onClose?(): void;
 }) {
   const [copyFeedback, setCopyFeedback] = useState('');
+  const [qrLoaded, setQrLoaded] = useState(false);
+  const [qrLoadFailed, setQrLoadFailed] = useState(false);
+  const [qrLoadTimedOut, setQrLoadTimedOut] = useState(false);
   const pix = expansion.pix;
   const expiry = pix ? Date.parse(pix.expiresAt) : Number.NaN;
   const hasValidExpiry = Number.isFinite(expiry);
@@ -119,6 +122,21 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
       ? 'Estamos verificando esta cobrança. Não faça um novo pagamento; atualize a situação da mesma expansão.'
       : 'A cobrança está sendo iniciada. Aguarde a confirmação antes de tentar pagar novamente.';
   const amount = formatBillingMoney(expansion.additionalAmount, currency);
+
+  useEffect(() => {
+    setQrLoaded(false);
+    setQrLoadFailed(false);
+    setQrLoadTimedOut(false);
+  }, [expansion.id, pix?.encodedImage]);
+
+  useEffect(() => {
+    if (stateKind !== 'payment_pending' || pixExpired || qrLoaded || qrLoadFailed) {
+      setQrLoadTimedOut(false);
+      return;
+    }
+    const timeout = window.setTimeout(() => setQrLoadTimedOut(true), 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [stateKind, expansion.id, pix?.encodedImage, pixExpired, qrLoaded, qrLoadFailed]);
 
   const copyPixCode = async () => {
     if (!canCopy || !pix?.payload) return;
@@ -136,8 +154,12 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
     </header>
     <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7 sm:py-6">
       <section aria-label="Pagamento por PIX" className="mx-auto flex w-full max-w-xl flex-col items-center text-center">
-        {stateKind === 'payment_pending' && pix?.encodedImage && !pixExpired && <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"><img src={pix.encodedImage.startsWith('data:image/') ? pix.encodedImage : `data:image/png;base64,${pix.encodedImage}`} alt="QR Code PIX para pagamento das licenças" className="h-48 w-48 object-contain sm:h-52 sm:w-52" /></div>}
-        {stateKind === 'payment_pending' && (!pix?.encodedImage || pixExpired) && <div role="status" className="grid h-48 w-48 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">{pixExpired ? 'Este QR Code expirou. Atualize a situação para consultar esta cobrança.' : 'QR Code indisponível. Atualize a situação para consultar esta cobrança.'}</div>}
+        {stateKind === 'payment_pending' && !pixExpired && <div className="relative h-48 w-48 sm:h-52 sm:w-52">
+          {pix?.encodedImage && !qrLoadFailed && <div className={`h-full w-full rounded-2xl border border-slate-200 bg-white p-3 shadow-sm ${qrLoaded ? '' : 'invisible absolute inset-0'}`}><img src={pix.encodedImage.startsWith('data:image/') ? pix.encodedImage : `data:image/png;base64,${pix.encodedImage}`} alt="QR Code PIX para pagamento das licenças" onLoad={() => setQrLoaded(true)} onError={() => setQrLoadFailed(true)} className="h-full w-full object-contain" /></div>}
+          {!qrLoaded && !qrLoadTimedOut && !qrLoadFailed && <div role="status" aria-label="Carregando QR Code" aria-live="polite" className="absolute inset-0 grid place-items-center rounded-2xl border border-slate-200 bg-white p-5 animate-pulse motion-reduce:animate-none"><div aria-hidden="true" className="grid grid-cols-5 gap-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={`h-5 w-5 rounded-sm ${index % 3 === 0 ? 'bg-emerald-200' : 'bg-slate-100'}`} />)}</div><span className="sr-only">Carregando QR Code…</span></div>}
+          {!qrLoaded && (qrLoadTimedOut || qrLoadFailed) && <div role="status" className="absolute inset-0 grid place-items-center rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">Não foi possível carregar o QR Code. Atualize a situação para consultar esta cobrança.</div>}
+        </div>}
+        {stateKind === 'payment_pending' && pixExpired && <div role="status" className="grid h-48 w-48 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">Este QR Code expirou. Atualize a situação para consultar esta cobrança.</div>}
         <p className="mt-4 text-sm font-medium text-slate-500">Valor total da contratação</p>
         <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight text-slate-950">{amount ?? 'Valor indisponível'}</p>
         <p className="mt-1 text-sm font-semibold text-slate-700">{expansion.additionalSeats} {expansion.additionalSeats === 1 ? 'licença adicional' : 'licenças adicionais'}</p>
@@ -145,6 +167,10 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
         {canCopy && pix?.payload && <label className="mt-3 grid w-full gap-1.5 text-left text-[13px] font-semibold text-slate-600">Código PIX<input readOnly value={pix.payload} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal text-slate-700" /></label>}
         {copyFeedback && <p role="status" aria-live="polite" className={`mt-2 text-sm ${copyFeedback === 'Código PIX copiado.' ? 'text-emerald-800' : 'text-rose-700'}`}>{copyFeedback}</p>}
         {pix && <p className="mt-3 text-sm text-slate-600">Validade do PIX: <span className="font-semibold tabular-nums">{formatBillingInstant(pix.expiresAt) ?? 'Não informada'}</span></p>}
+        <div className="mt-3 grid gap-1 text-sm text-slate-600 sm:grid-cols-2 sm:gap-4">
+          <p>Vencimento original do contrato: <span className="font-semibold tabular-nums">{formatCivilBillingDate(expansion.dueOn) ?? 'Não informado'}</span></p>
+          <p>Vigência do contrato: <span className="font-semibold tabular-nums">{formatCivilBillingDate(expansion.periodStartsOn) ?? 'Não informada'} – {formatCivilBillingDate(expansion.periodEndsOn) ?? 'Não informada'}</span></p>
+        </div>
         <p role="status" aria-live="polite" className="mt-4 flex items-center gap-2 rounded-full bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />{stateKind === 'payment_pending' ? 'Aguardando confirmação do pagamento' : stateKind === 'payment_unknown' ? 'Resultado em verificação; não pague novamente' : 'Aguardando a criação da cobrança'}</p>
         <p className="mt-3 text-xs text-slate-500">Fechar esta janela não cancela a cobrança. Você pode reabrir e consultar o status.</p>
         {statusError && <p role="alert" className="mt-3 text-sm text-amber-900">{statusError}</p>}
@@ -362,7 +388,6 @@ interface AdditionalLicensePurchaseDialogProps {
 
 export function AdditionalLicensePurchaseDialog({ open, accessToken, organizationId, canManageBilling, onClose, onManageTeam }: AdditionalLicensePurchaseDialogProps) {
   const enabled = isSeatExpansionFeatureEnabled(import.meta.env as Record<string, string | undefined>);
-  const cardEnabled = enabled && import.meta.env.VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED === 'true';
   const queryKey = dashboardKeys.billingSummary(organizationId);
   const snapshot = useSyncExternalStore(
     dashboardDataCache.subscribe,
@@ -384,7 +409,7 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
   const lastOpenRef = useRef(false);
   const reducedMotion = useReducedMotion();
 
-  const launchPaymentMethods = seatExpansionPaymentMethods(enabled, import.meta.env.VITE_BILLING_SEAT_EXPANSION_CARD_ENABLED);
+  const launchPaymentMethods = seatExpansionPaymentMethods(enabled);
   const currentContractedSeats = snapshot.data ? billingSeatCount(snapshot.data.seats.contracted) : null;
   const maximumAdditionalSeats = currentContractedSeats === null ? 500 : Math.max(0, 500 - currentContractedSeats);
 
@@ -466,7 +491,7 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
       setFlowState({ kind: 'quote_expired', quote });
       return;
     }
-    if (paymentMethod === 'CREDIT_CARD' && (!cardEnabled || !creditCard || !creditCardHolderInfo)) return;
+    if (paymentMethod === 'CREDIT_CARD' && (!launchPaymentMethods.includes('CREDIT_CARD') || !creditCard || !creditCardHolderInfo)) return;
     idemRef.current = getSeatExpansionIdempotencyKey(idemRef.current, organizationId, quote.id, paymentMethod);
     const key = idemRef.current.key;
     await guardRef.current(async () => {

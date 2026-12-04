@@ -31,9 +31,9 @@ export function isSeatExpansionFeatureEnabled(env: Record<string, string | undef
   return (deployEnvironment === 'production' || deployEnvironment === 'staging') && featureEnabled;
 }
 
-export function seatExpansionPaymentMethods(expansionEnabled: boolean, cardCheckoutFlag: string | undefined): Array<'PIX' | 'CREDIT_CARD'> {
+export function seatExpansionPaymentMethods(expansionEnabled: boolean): Array<'PIX' | 'CREDIT_CARD'> {
   if (!expansionEnabled) return [];
-  return cardCheckoutFlag === 'true' ? ['PIX', 'CREDIT_CARD'] : ['PIX'];
+  return ['PIX', 'CREDIT_CARD'];
 }
 
 export function seatExpansionErrorMessage(code: string | undefined, statusCode?: number, phase: 'quote' | 'checkout' | 'status' = 'checkout') {
