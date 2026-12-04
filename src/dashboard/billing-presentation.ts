@@ -77,8 +77,8 @@ export function billingPaymentStatusLabel(status: string | null | undefined) {
   return status ? paymentLabels[status.toLowerCase()] ?? "Situação do pagamento indisponível" : null;
 }
 
-export function billingRenewalLabel(mode: string | null | undefined) {
-  if (mode === "MANUAL") return "Pagamento antecipado, sem renovação automática identificada";
+export function billingRenewalLabel(mode: string | null | undefined): string | null {
+  if (mode === "MANUAL") return null;
   if (mode === "LEGACY_RECURRING") return "Renovação recorrente conforme o contrato";
   return "Condição de renovação indisponível";
 }

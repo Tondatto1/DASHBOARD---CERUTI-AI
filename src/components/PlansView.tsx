@@ -18,7 +18,7 @@ import {
   knownFact,
   isConfirmedBillingPayment,
 } from "../dashboard/billing-presentation";
-import { safeInvoiceUrl } from "../dashboard/billing-links";
+import { sourceOrderInvoiceUrl } from "../dashboard/billing-links";
 import { dashboardDataCache } from "../dashboard/cache";
 import { dashboardKeys } from "../dashboard/keys";
 import { BillingLedger } from "./plans/BillingLedger";
@@ -118,6 +118,7 @@ function CurrentPlanHero({ summary }: { summary: DashboardBillingSummary }) {
     ?? formatBillingInstant(knownFact(summary.contract.periodStartsAt));
   const periodEnd = formatBillingInstant(knownFact(summary.contract.periodEndsAt));
   const renewalKnown = summary.contract.renewalStatus === "KNOWN" && summary.contract.renewalMode !== "UNKNOWN";
+  const renewalLabel = renewalKnown ? billingRenewalLabel(summary.contract.renewalMode) : null;
   const frequency = billingFrequencyLabel(summary.frequency);
 
   return <section aria-labelledby="current-plan-title" className="relative isolate flex min-h-56 min-w-0 flex-col overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 p-5 text-white shadow-sm sm:p-6">
@@ -134,7 +135,7 @@ function CurrentPlanHero({ summary }: { summary: DashboardBillingSummary }) {
       <div><p className="text-sm font-medium text-emerald-100/70">Equivalente mensal contratado</p><p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-white"><AnimatedFact value={monthlyEquivalent ?? "Não informado"} /></p><p className="mt-1 text-sm text-emerald-100/70">{summary.pricing.billingBasis === "PER_COLLABORATOR_MONTHLY_EQUIVALENT" ? "Valor total mensal equivalente do contrato" : "Valor informado no contrato"}</p></div>
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm sm:justify-end"><div><p className="text-xs text-emerald-100/70">Acesso desde</p><p className="mt-1 font-semibold tabular-nums">{periodStart ?? "Não informado"}</p></div><ArrowRight className="mt-5 hidden h-4 w-4 text-emerald-100/60 sm:block" aria-hidden="true" /><div><p className="text-xs text-emerald-100/70">Acesso até</p><p className="mt-1 font-semibold tabular-nums">{periodEnd ?? "Não informado"}</p></div></div>
     </div>}
-    {hasContract && renewalKnown && <p className="relative mt-3 border-t border-white/10 pt-3 text-xs text-emerald-100/80">{billingRenewalLabel(summary.contract.renewalMode)}</p>}
+    {hasContract && renewalLabel && <p className="relative mt-3 border-t border-white/10 pt-3 text-xs text-emerald-100/80">{renewalLabel}</p>}
   </section>;
 }
 
@@ -152,7 +153,7 @@ function BillingOverview({ summary }: { summary: DashboardBillingSummary }) {
     ? formatCivilBillingDate(latestPayment?.paidOn ?? knownFact(summary.payment.paidOn)) ?? formatBillingInstant(latestPayment?.paidAt ?? knownFact(summary.payment.paidAt))
     : null;
   const paymentMethod = billingPaymentMethodLabel(nextCharge?.status ? summary.payment.paymentMethod : latestPayment?.paymentMethod ?? summary.payment.paymentMethod);
-  const invoice = safeInvoiceUrl(nextCharge?.invoiceUrl ?? latestPayment?.invoiceUrl ?? summary.invoiceUrl);
+  const invoice = sourceOrderInvoiceUrl(summary);
 
   return <section aria-labelledby="billing-overview-title" className="min-w-0 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/70">
     <div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><CreditCard className="h-5 w-5" aria-hidden="true" /></span><h2 id="billing-overview-title" className="text-lg font-bold tracking-tight text-slate-950">Resumo financeiro</h2></div><p className="mt-2 pl-[3.25rem] text-sm text-slate-500">Valores e pagamentos registrados no contrato.</p></div>{invoice && <a href={invoice} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><FileText className="h-4 w-4" aria-hidden="true" />Ver fatura<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>}</div>
@@ -213,7 +214,7 @@ function PlanAreaContent({ state, area, accessToken, organizationId, onRetry, on
 
     {area === "licenses" && <motion.div initial={reduceMotion ? false : "hidden"} animate="visible" variants={entryContainer} className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.8fr)]">
       <motion.div variants={reduceMotion ? undefined : entryItem}><LicenseUsage contracted={contracted} occupied={occupied} available={available} capacityStatus={summary.seats.capacityStatus} onManageTeam={onManageTeam} canPurchaseLicenses={canPurchaseLicenses} onAddLicenses={onAddLicenses} /></motion.div>
-      <motion.aside variants={reduceMotion ? undefined : entryItem} className="flex flex-col justify-between gap-6 rounded-2xl bg-slate-100/80 p-6"><div><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-800"><Users className="h-5 w-5" aria-hidden="true" /></span><h2 className="mt-4 text-base font-bold text-slate-950">Sua equipe, em contexto</h2><p className="mt-2 text-sm leading-6 text-slate-600">As licenças refletem a capacidade do contrato e os acessos vinculados à organização.</p></div>{onManageTeam && <button type="button" onClick={onManageTeam} className="inline-flex min-h-11 items-center justify-center gap-2 self-start whitespace-nowrap rounded-lg bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200 transition-colors hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Abrir equipe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}<p className="border-t border-slate-200 pt-4 text-sm leading-6 text-slate-500">Para adicionar ou reduzir licenças, fale com a equipe Ceruti. Alterações dependem de confirmação contratual.</p></motion.aside>
+      <motion.aside variants={reduceMotion ? undefined : entryItem} className="flex flex-col justify-between gap-6 rounded-2xl bg-slate-100/80 p-6"><div><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-800"><Users className="h-5 w-5" aria-hidden="true" /></span><h2 className="mt-4 text-base font-bold text-slate-950">Sua equipe, em contexto</h2><p className="mt-2 text-sm leading-6 text-slate-600">As licenças refletem a capacidade do contrato e os acessos vinculados à organização.</p></div>{onManageTeam && <button type="button" onClick={onManageTeam} className="inline-flex min-h-11 items-center justify-center gap-2 self-start whitespace-nowrap rounded-lg bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200 transition-colors hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Abrir equipe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}</motion.aside>
     </motion.div>}
   </div>;
 }
