@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Copy, CreditCard, Minus, Plus, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { DashboardBillingSummary, DashboardSeatExpansion, DashboardSeatExpansionHolderBody, DashboardSeatExpansionCardBody, DashboardRecoveryPaymentMethod } from '../auth/api';
-import { checkoutDashboardSeatExpansion, getDashboardBillingSummary, getDashboardSeatExpansion, quoteDashboardSeatExpansion } from '../auth/api';
+import { cancelDashboardSeatExpansion, checkoutDashboardSeatExpansion, getDashboardBillingSummary, getDashboardSeatExpansion, quoteDashboardSeatExpansion } from '../auth/api';
 import { billingPlanLabel, billingSeatCount, formatBillingInstant, formatBillingMoney, formatCivilBillingDate } from '../dashboard/billing-presentation';
 import { dashboardDataCache } from '../dashboard/cache';
 import { dashboardKeys } from '../dashboard/keys';
-import { canEditSeatExpansionQuantity, changeSeatExpansionQuantity, copySeatExpansionPixCode, createSubmissionGuard, getSeatExpansionIdempotencyKey, invalidateAfterAdditionalLicenseExpansionApplied, isSeatExpansionFeatureEnabled, seatExpansionErrorMessage, seatExpansionPaymentMethods, stateForSeatExpansion, type AdditionalLicensePurchaseState, type AdditionalLicenseQuote } from '../dashboard/additional-license-purchase';
+import { canCancelSeatExpansion, canEditSeatExpansionQuantity, changeSeatExpansionQuantity, copySeatExpansionPixCode, createSubmissionGuard, getSeatExpansionIdempotencyKey, invalidateAfterAdditionalLicenseExpansionApplied, invalidateAfterSeatExpansionCanceled, isSeatExpansionFeatureEnabled, seatExpansionCancellationErrorMessage, seatExpansionErrorMessage, seatExpansionPaymentMethods, stateForSeatExpansion, type AdditionalLicensePurchaseState, type AdditionalLicenseQuote } from '../dashboard/additional-license-purchase';
 import { DashboardModal } from './DashboardModal';
 import { secureCardPayload, SecureCardForm, type SecureCardFormValues } from './SecureCardForm';
 
@@ -21,6 +21,13 @@ interface AdditionalLicensePurchaseContentProps {
   onBackToQuote?(): void;
   onConfirm?(paymentMethod: DashboardRecoveryPaymentMethod, card?: DashboardSeatExpansionCardBody, holder?: DashboardSeatExpansionHolderBody): void;
   onRefreshStatus?(): void;
+  canCancelCharge?: boolean;
+  cancellationPhase?: 'idle' | 'confirm' | 'submitting' | 'reconciling';
+  cancellationFeedback?: string;
+  onBeginCancelCharge?(): void;
+  onKeepCharge?(): void;
+  onConfirmCancelCharge?(): void;
+  onRequestNewQuote?(): void;
   allowedPaymentMethods?: DashboardRecoveryPaymentMethod[];
   statusError?: string;
   onManageTeam?(): void;
@@ -52,6 +59,7 @@ function stateHeading(state: AdditionalLicensePurchaseState) {
     case 'payment_pending': return 'Pagamento pendente';
     case 'payment_unknown': return 'Confirmação do pagamento em andamento';
     case 'payment_failed': return 'Pagamento não aprovado';
+    case 'payment_canceled': return 'Cobrança cancelada';
     case 'expansion_processing': return 'Preparando o pagamento';
     case 'applied': return 'Licenças adicionadas';
     case 'refund_pending': return 'Pagamento em análise de estorno';
@@ -73,6 +81,7 @@ function stateMessage(state: AdditionalLicensePurchaseState) {
     case 'payment_pending': return 'Estamos aguardando a confirmação. As licenças só ficam disponíveis após a aplicação do pagamento.';
     case 'payment_unknown': return 'O resultado da cobrança ainda está sendo reconciliado. Estamos consultando a mesma operação; não pague novamente.';
     case 'payment_failed': return 'O pagamento não foi confirmado. As licenças não foram adicionadas.';
+    case 'payment_canceled': return 'Cobrança cancelada com sucesso. O plano e as licenças contratadas permanecem iguais.';
     case 'expansion_processing': return 'A cobrança está sendo iniciada. Ainda não há confirmação de pagamento; aguarde e atualize a situação.';
     case 'applied': return 'Suas novas licenças estão disponíveis! Você já pode adicionar novos colaboradores à sua equipe.';
     case 'refund_pending': return 'O pagamento precisa de análise. A capacidade não será reduzida automaticamente.';
@@ -86,6 +95,7 @@ function stateMessage(state: AdditionalLicensePurchaseState) {
 function statusTone(state: AdditionalLicensePurchaseState) {
   if (state.kind === 'applied') return 'border-emerald-200 bg-emerald-50 text-emerald-950';
   if (state.kind === 'payment_failed' || state.kind === 'communication_error' || state.kind === 'refunded' || state.kind === 'chargeback') return 'border-rose-200 bg-rose-50 text-rose-950';
+  if (state.kind === 'payment_canceled') return 'border-emerald-200 bg-emerald-50 text-emerald-950';
   if (state.kind === 'quote_expired' || state.kind === 'payment_pending' || state.kind === 'payment_unknown' || state.kind === 'checkout_loading' || state.kind === 'expansion_processing' || state.kind === 'refund_pending' || state.kind === 'capacity_review_required') return 'border-amber-200 bg-amber-50 text-amber-950';
   return 'border-slate-200 bg-slate-50 text-slate-800';
 }
@@ -98,13 +108,56 @@ function CapacityMetric({ label, value, first = false }: { label: string; value:
   return <div className={`min-w-0 ${first ? '' : 'border-l border-white/15 pl-4 sm:pl-5'}`}><dt className="text-[13px] font-medium text-emerald-100/80">{label}</dt><dd className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-white">{value ?? '—'}</dd></div>;
 }
 
-function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefreshStatus, onClose }: {
+function CancellationControls({ canCancelCharge, phase = 'idle', feedback, onBegin, onKeep, onConfirm }: {
+  canCancelCharge: boolean;
+  phase?: 'idle' | 'confirm' | 'submitting' | 'reconciling';
+  feedback?: string;
+  onBegin?(): void;
+  onKeep?(): void;
+  onConfirm?(): void;
+}) {
+  if (!canCancelCharge && phase === 'idle' && !feedback) return null;
+  return <div className="flex flex-col items-stretch gap-2 sm:items-end">
+    {phase === 'confirm' && <div role="group" aria-label="Confirmar cancelamento da cobrança" className="max-w-sm rounded-xl border border-amber-200 bg-amber-50 p-3 text-left text-sm text-amber-950">
+      <p className="font-bold">Cancelar cobrança?</p>
+      <p className="mt-1 leading-5">A cobrança referente às licenças adicionais será cancelada. Seu plano atual e suas licenças contratadas não serão alterados.</p>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={onKeep} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Voltar</button>
+        <button type="button" onClick={onConfirm} className="min-h-10 rounded-lg bg-rose-700 px-3 text-sm font-bold text-white hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">Confirmar cancelamento</button>
+      </div>
+    </div>}
+    {phase === 'submitting' && <p role="status" aria-live="polite" className="text-sm font-semibold text-amber-900">Cancelando cobrança...</p>}
+    {phase === 'reconciling' && <p role="status" aria-live="polite" className="text-sm font-semibold text-amber-900">{feedback || 'Estamos confirmando o cancelamento da cobrança.'}</p>}
+    {phase === 'idle' && feedback && <p role="alert" className="max-w-sm text-sm text-rose-700">{feedback}</p>}
+    {phase === 'idle' && canCancelCharge && <button type="button" onClick={onBegin} className="min-h-11 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">Cancelar cobrança</button>}
+  </div>;
+}
+
+function CanceledExpansionStep({ expansion, onClose, onRequestNewQuote }: {
+  expansion: DashboardSeatExpansion;
+  onClose?(): void;
+  onRequestNewQuote?(): void;
+}) {
+  return <div className="flex h-full min-h-0 flex-col bg-slate-50/70">
+    <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-7 sm:py-5"><div><p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-emerald-800">Expansão de licenças</p><h2 id="additional-license-title" className="mt-1 text-[1.625rem] font-bold tracking-tight text-slate-950 sm:text-[1.75rem]">Cobrança cancelada</h2><p className="mt-1 text-sm text-slate-600">A capacidade contratada e o vencimento original não foram alterados.</p></div><button id="additional-license-close" type="button" onClick={onClose} aria-label="Fechar" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><X className="h-5 w-5" aria-hidden="true" /></button></header>
+    <main className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-8"><section role="status" aria-live="polite" className="mx-auto w-full max-w-xl rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center"><CheckCircle2 className="mx-auto h-11 w-11 text-emerald-700" aria-hidden="true" /><p className="mt-3 text-lg font-bold text-emerald-950">Cobrança cancelada com sucesso.</p><p className="mt-2 text-sm leading-5 text-emerald-900">Nenhuma licença adicional foi disponibilizada. Você pode solicitar uma nova cotação quando quiser.</p><dl className="mt-5 grid grid-cols-2 gap-4 text-left"><QuoteFact label="Licenças adicionais solicitadas" value={String(expansion.additionalSeats)} /><QuoteFact label="Capacidade contratada preservada" value={String(expansion.currentSeats)} /></dl></section></main>
+    <footer className="flex shrink-0 flex-col-reverse justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:px-7"><button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Fechar</button><button type="button" onClick={onRequestNewQuote} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Fazer nova cotação</button></footer>
+  </div>;
+}
+
+function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefreshStatus, onClose, canCancelCharge = false, cancellationPhase, cancellationFeedback, onBeginCancelCharge, onKeepCharge, onConfirmCancelCharge }: {
   expansion: DashboardSeatExpansion;
   stateKind: 'payment_pending' | 'payment_unknown' | 'expansion_processing';
   currency: string;
   statusError?: string;
   onRefreshStatus?(): void;
   onClose?(): void;
+  canCancelCharge?: boolean;
+  cancellationPhase?: 'idle' | 'confirm' | 'submitting' | 'reconciling';
+  cancellationFeedback?: string;
+  onBeginCancelCharge?(): void;
+  onKeepCharge?(): void;
+  onConfirmCancelCharge?(): void;
 }) {
   const [copyFeedback, setCopyFeedback] = useState('');
   const [qrLoaded, setQrLoaded] = useState(false);
@@ -176,7 +229,7 @@ function PixPaymentStep({ expansion, stateKind, currency, statusError, onRefresh
         {statusError && <p role="alert" className="mt-3 text-sm text-amber-900">{statusError}</p>}
       </section>
     </main>
-    <footer className="flex shrink-0 flex-col-reverse justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:px-7"><button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Fechar</button><button type="button" onClick={onRefreshStatus} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"><RefreshCw className="h-4 w-4" aria-hidden="true" />Atualizar situação</button></footer>
+    <footer className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7"><CancellationControls canCancelCharge={canCancelCharge} phase={cancellationPhase} feedback={cancellationFeedback} onBegin={onBeginCancelCharge} onKeep={onKeepCharge} onConfirm={onConfirmCancelCharge} /><div className="flex flex-col-reverse justify-end gap-2 sm:flex-row"><button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Fechar</button><button type="button" onClick={onRefreshStatus} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"><RefreshCw className="h-4 w-4" aria-hidden="true" />Atualizar situação</button></div></footer>
   </div>;
 }
 
@@ -217,7 +270,7 @@ function ConfirmationStep({ quote, paymentMethod, currency, secureCard, cardValu
   </div>;
 }
 
-export function AdditionalLicensePurchaseContent({ state, summary, maxAdditionalQuantity = 500, canRequestQuote = false, onQuantityChange, onRequestQuote, onContinueToConfirmation, onBackToQuote, onConfirm, onRefreshStatus, allowedPaymentMethods, statusError, onManageTeam, onClose }: AdditionalLicensePurchaseContentProps) {
+export function AdditionalLicensePurchaseContent({ state, summary, maxAdditionalQuantity = 500, canRequestQuote = false, onQuantityChange, onRequestQuote, onContinueToConfirmation, onBackToQuote, onConfirm, onRefreshStatus, canCancelCharge = false, cancellationPhase, cancellationFeedback, onBeginCancelCharge, onKeepCharge, onConfirmCancelCharge, onRequestNewQuote, allowedPaymentMethods, statusError, onManageTeam, onClose }: AdditionalLicensePurchaseContentProps) {
   const reduceMotion = useReducedMotion();
   const quote = quoteFromState(state);
   const currentCapacity = quote?.currentSeats ?? (summary ? billingSeatCount(summary.seats.contracted) : null);
@@ -270,8 +323,12 @@ export function AdditionalLicensePurchaseContent({ state, summary, maxAdditional
     return <AppliedExpansionStep expansion={expansion} summary={summary} onClose={onClose} onManageTeam={onManageTeam} />;
   }
 
+  if (state.kind === 'payment_canceled' && expansion) {
+    return <CanceledExpansionStep expansion={expansion} onClose={onClose} onRequestNewQuote={onRequestNewQuote} />;
+  }
+
   if (expansion?.paymentMethod === 'PIX' && ['payment_pending', 'payment_unknown', 'expansion_processing'].includes(state.kind)) {
-    return <PixPaymentStep expansion={expansion} stateKind={state.kind as 'payment_pending' | 'payment_unknown' | 'expansion_processing'} currency={currency} statusError={statusError} onRefreshStatus={onRefreshStatus} onClose={onClose} />;
+    return <PixPaymentStep expansion={expansion} stateKind={state.kind as 'payment_pending' | 'payment_unknown' | 'expansion_processing'} currency={currency} statusError={statusError} onRefreshStatus={onRefreshStatus} onClose={onClose} canCancelCharge={canCancelCharge} cancellationPhase={cancellationPhase} cancellationFeedback={cancellationFeedback} onBeginCancelCharge={onBeginCancelCharge} onKeepCharge={onKeepCharge} onConfirmCancelCharge={onConfirmCancelCharge} />;
   }
 
   return <div className="flex h-full min-h-0 flex-col bg-slate-50/70">
@@ -365,7 +422,10 @@ export function AdditionalLicensePurchaseContent({ state, summary, maxAdditional
     </div>
 
     <footer className="grid shrink-0 gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:px-7 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)] lg:items-center">
-      <a href="https://api.whatsapp.com/send?phone=5567998190294&text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20para%20adicionar%20licen%C3%A7as." target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Falar com a equipe Ceruti</a>
+      <div className="flex flex-col gap-2 lg:items-start">
+        <a href="https://api.whatsapp.com/send?phone=5567998190294&text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20para%20adicionar%20licen%C3%A7as." target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Falar com a equipe Ceruti</a>
+        {(state.kind === 'payment_pending' || state.kind === 'payment_unknown') && <CancellationControls canCancelCharge={canCancelCharge} phase={cancellationPhase} feedback={cancellationFeedback} onBegin={onBeginCancelCharge} onKeep={onKeepCharge} onConfirm={onConfirmCancelCharge} />}
+      </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
         {state.kind === 'applied' ? <button type="button" onClick={onManageTeam} disabled={!onManageTeam} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-50">Gerenciar equipe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
           : state.kind === 'quote_valid' ? <button type="button" disabled={!onContinueToConfirmation || !selectedMethod || methods.length === 0} onClick={() => selectedMethod && onContinueToConfirmation?.(selectedMethod)} className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Continuar para confirmação</button>
@@ -400,11 +460,18 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
   const [quantity, setQuantity] = useState(1);
   const [statusError, setStatusError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [cancellationPhase, setCancellationPhase] = useState<'idle' | 'confirm' | 'submitting' | 'reconciling'>('idle');
+  const [cancellationFeedback, setCancellationFeedback] = useState('');
+  const [cancellationForbidden, setCancellationForbidden] = useState(false);
   const idemRef = useRef<{ signature: string; key: string } | null>(null);
   const guardRef = useRef(createSubmissionGuard());
   const pollStartedAtRef = useRef(0);
   const appliedIdRef = useRef<string | null>(null);
   const statusRequestInFlightRef = useRef(false);
+  const cancellationInFlightRef = useRef(false);
+  const cancellationAbortRef = useRef<AbortController | null>(null);
+  const cancellationTimerRef = useRef<number | null>(null);
+  const cancellationAttemptsRef = useRef(0);
   const organizationContextRef = useRef(organizationId);
   const lastOpenRef = useRef(false);
   const reducedMotion = useReducedMotion();
@@ -420,10 +487,34 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
     setQuantity(1);
     setStatusError('');
     setSubmitting(false);
+    setCancellationPhase('idle');
+    setCancellationFeedback('');
+    setCancellationForbidden(false);
+    cancellationAbortRef.current?.abort();
+    cancellationAbortRef.current = null;
+    if (cancellationTimerRef.current !== null) window.clearTimeout(cancellationTimerRef.current);
+    cancellationTimerRef.current = null;
+    cancellationInFlightRef.current = false;
+    cancellationAttemptsRef.current = 0;
     idemRef.current = null;
     appliedIdRef.current = null;
     pollStartedAtRef.current = 0;
   }, [organizationId]);
+
+  useEffect(() => {
+    if (open) return undefined;
+    cancellationAbortRef.current?.abort();
+    if (cancellationTimerRef.current !== null) window.clearTimeout(cancellationTimerRef.current);
+    cancellationTimerRef.current = null;
+    cancellationInFlightRef.current = false;
+    setCancellationPhase('idle');
+    return undefined;
+  }, [open]);
+
+  useEffect(() => () => {
+    cancellationAbortRef.current?.abort();
+    if (cancellationTimerRef.current !== null) window.clearTimeout(cancellationTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (!open || !canManageBilling || !organizationId || !accessToken) return undefined;
@@ -473,6 +564,136 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
       statusRequestInFlightRef.current = false;
     }
   }, [accessToken, flowState, organizationId]);
+
+  const beginCancelCharge = () => {
+    const current = flowStateRef.current;
+    if (!canManageBilling || cancellationForbidden || cancellationInFlightRef.current || !('expansion' in current) || !canCancelSeatExpansion(current.expansion)) return;
+    setCancellationFeedback('');
+    setCancellationPhase('confirm');
+  };
+
+  const keepCharge = () => {
+    if (cancellationInFlightRef.current) return;
+    setCancellationPhase('idle');
+    setCancellationFeedback('');
+  };
+
+  const confirmCancelCharge = async () => {
+    const current = flowStateRef.current;
+    if (cancellationInFlightRef.current || cancellationPhase !== 'confirm' || !canManageBilling || !('expansion' in current)) return;
+    const target = current.expansion;
+    if (target.organizationId !== organizationId || !canCancelSeatExpansion(target)) return;
+    cancellationInFlightRef.current = true;
+    cancellationAttemptsRef.current = 0;
+    const controller = new AbortController();
+    cancellationAbortRef.current = controller;
+    const stillCurrent = () => open && organizationContextRef.current === target.organizationId
+      && 'expansion' in flowStateRef.current && flowStateRef.current.expansion.id === target.id
+      && flowStateRef.current.expansion.organizationId === target.organizationId;
+    const applyCanceled = (canceled: DashboardSeatExpansion) => {
+      if (!stillCurrent()) return;
+      setFlowState(stateForSeatExpansion(canceled));
+      setCancellationPhase('idle');
+      setCancellationFeedback('');
+      invalidateAfterSeatExpansionCanceled(target.organizationId);
+    };
+    const scheduleReconciliation = (delaySeconds: number) => {
+      if (!stillCurrent() || cancellationAttemptsRef.current >= 4) {
+        if (stillCurrent()) {
+          setCancellationPhase('idle');
+          setCancellationFeedback('Ainda não foi possível confirmar o cancelamento. A cobrança pode continuar pagável; atualize a situação ou tente novamente.');
+        }
+        return;
+      }
+      cancellationTimerRef.current = window.setTimeout(() => {
+        cancellationTimerRef.current = null;
+        if (!stillCurrent() || controller.signal.aborted) return;
+        cancellationAttemptsRef.current += 1;
+        if (cancellationAttemptsRef.current > 4) {
+          setCancellationPhase('idle');
+          setCancellationFeedback('Ainda não foi possível confirmar o cancelamento. A cobrança pode continuar pagável; atualize a situação ou tente novamente.');
+          return;
+        }
+        if (statusRequestInFlightRef.current) {
+          scheduleReconciliation(3);
+          return;
+        }
+        statusRequestInFlightRef.current = true;
+        void getDashboardSeatExpansion(accessToken, target.organizationId, target.id, controller.signal).then((latest) => {
+          if (!stillCurrent() || latest.organizationId !== target.organizationId || latest.id !== target.id) return;
+          setFlowState(stateForSeatExpansion(latest));
+          setStatusError('');
+          if (latest.cancellation?.state === 'CANCELED') {
+            applyCanceled(latest);
+            return;
+          }
+          if (latest.status === 'APPLIED') {
+            if (appliedIdRef.current !== latest.id) {
+              appliedIdRef.current = latest.id;
+              invalidateAfterAdditionalLicenseExpansionApplied(target.organizationId);
+            }
+            setCancellationPhase('idle');
+            setCancellationFeedback('O pagamento já foi confirmado. Não foi possível cancelar esta cobrança.');
+            return;
+          }
+          if (latest.cancellation?.state === 'CANCELLATION_IN_PROGRESS') {
+            setCancellationPhase('reconciling');
+            setCancellationFeedback('Estamos confirmando o cancelamento da cobrança.');
+            scheduleReconciliation(3);
+            return;
+          }
+          setCancellationPhase('idle');
+          setCancellationFeedback('A cobrança continua pagável. Você pode tentar cancelar novamente.');
+        }).catch(() => {
+          if (stillCurrent() && !controller.signal.aborted) scheduleReconciliation(3);
+        }).finally(() => { statusRequestInFlightRef.current = false; });
+      }, Math.max(1, Math.min(delaySeconds, 30)) * 1000);
+    };
+
+    setCancellationPhase('submitting');
+    setCancellationFeedback('');
+    try {
+      const result = await cancelDashboardSeatExpansion(accessToken, target.organizationId, target.id, controller.signal);
+      if (!stillCurrent() || result.id !== target.id) return;
+      const canceled: DashboardSeatExpansion = {
+        ...target,
+        status: 'EXPIRED',
+        paymentStatus: 'canceled',
+        pix: null,
+        cancellation: result.cancellation,
+      };
+      applyCanceled(canceled);
+    } catch (error) {
+      if (!stillCurrent() || controller.signal.aborted) return;
+      const apiError = error as { code?: string; status?: number; statusCode?: number; details?: unknown };
+      const statusCode = apiError.statusCode ?? apiError.status;
+      const details = apiError.details && typeof apiError.details === 'object' ? apiError.details as { retryAfterSeconds?: number; state?: string } : undefined;
+      const code = apiError.code;
+      if (statusCode === 401 || statusCode === 403) setCancellationForbidden(true);
+      setCancellationPhase('idle');
+      setCancellationFeedback(seatExpansionCancellationErrorMessage(code, statusCode));
+      if (code === 'SEAT_EXPANSION_ALREADY_APPLIED' || code === 'SEAT_EXPANSION_PAYMENT_ALREADY_CONFIRMED') {
+        void refreshStatus();
+      } else if (code === 'SEAT_EXPANSION_CANCELLATION_IN_PROGRESS' || code === 'SEAT_EXPANSION_CANCELLATION_RECONCILIATION_REQUIRED' || code === 'SEAT_EXPANSION_PAYMENT_RECONCILIATION_REQUIRED' || statusCode === 503) {
+        setCancellationPhase('reconciling');
+        setCancellationFeedback(code === 'SEAT_EXPANSION_CANCELLATION_IN_PROGRESS' ? 'Estamos confirmando o cancelamento da cobrança.' : seatExpansionCancellationErrorMessage(code, statusCode));
+        scheduleReconciliation(details?.retryAfterSeconds ?? 3);
+      }
+    } finally {
+      cancellationInFlightRef.current = false;
+    }
+  };
+
+  const requestNewQuote = () => {
+    const current = flowStateRef.current;
+    if (current.kind !== 'payment_canceled') return;
+    setQuantity(1);
+    setFlowState({ kind: 'quote_unavailable', quantity: 1 });
+    setCancellationPhase('idle');
+    setCancellationFeedback('');
+    setCancellationForbidden(false);
+    idemRef.current = null;
+  };
 
   useEffect(() => {
     const reopened = open && !lastOpenRef.current;
@@ -588,7 +809,7 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
     return <AnimatePresence initial={false}>
       <motion.div key={organizationId} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reducedMotion ? undefined : { opacity: 0 }}>
         <DashboardModal titleId="additional-license-title" dialogId="additional-license-dialog" initialFocusId="additional-license-close" onClose={onClose} variant="purchase">
-          <PixPaymentStep expansion={expansion} stateKind={visibleFlowState.kind as 'payment_pending' | 'payment_unknown' | 'expansion_processing'} currency={snapshot.data?.pricing.currency ?? 'BRL'} statusError={statusError} onRefreshStatus={() => { void refreshStatus(); }} onClose={onClose} />
+          <PixPaymentStep expansion={expansion} stateKind={visibleFlowState.kind as 'payment_pending' | 'payment_unknown' | 'expansion_processing'} currency={snapshot.data?.pricing.currency ?? 'BRL'} statusError={statusError} onRefreshStatus={() => { void refreshStatus(); }} onClose={onClose} canCancelCharge={canManageBilling && !cancellationForbidden && canCancelSeatExpansion(expansion)} cancellationPhase={cancellationPhase} cancellationFeedback={cancellationFeedback} onBeginCancelCharge={beginCancelCharge} onKeepCharge={keepCharge} onConfirmCancelCharge={() => { void confirmCancelCharge(); }} />
         </DashboardModal>
       </motion.div>
     </AnimatePresence>;
@@ -624,6 +845,13 @@ export function AdditionalLicensePurchaseDialog({ open, accessToken, organizatio
           }}
           onConfirm={(method, card, holder) => { void confirmCheckout(method, card, holder); }}
           onRefreshStatus={() => { void refreshStatus(); }}
+          canCancelCharge={!!expansion && canManageBilling && !cancellationForbidden && canCancelSeatExpansion(expansion)}
+          cancellationPhase={cancellationPhase}
+          cancellationFeedback={cancellationFeedback}
+          onBeginCancelCharge={beginCancelCharge}
+          onKeepCharge={keepCharge}
+          onConfirmCancelCharge={() => { void confirmCancelCharge(); }}
+          onRequestNewQuote={requestNewQuote}
           allowedPaymentMethods={launchPaymentMethods}
           statusError={statusError}
           onManageTeam={onManageTeam}

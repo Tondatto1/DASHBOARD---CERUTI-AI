@@ -4,14 +4,18 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
 import {
+  canCancelSeatExpansion,
   createSubmissionGuard,
   changeSeatExpansionQuantity,
   copySeatExpansionPixCode,
   getSeatExpansionIdempotencyKey,
   invalidateAfterAdditionalLicenseExpansionApplied,
+  invalidateAfterSeatExpansionCanceled,
   isSeatExpansionFeatureEnabled,
   seatExpansionPaymentMethods,
   parseSeatExpansionRecord,
+  seatExpansionCancellationErrorMessage,
+  stateForSeatExpansion,
   type AdditionalLicenseQuote,
   type AdditionalLicensePurchaseState,
 } from '../src/dashboard/additional-license-purchase.ts';
@@ -41,11 +45,12 @@ const quote: AdditionalLicenseQuote = {
 
 const quoteState: AdditionalLicensePurchaseState = { kind: 'quote_valid', quote };
 
-function render(state: AdditionalLicensePurchaseState, allowedPaymentMethods?: Array<'PIX' | 'CREDIT_CARD'>) {
+function render(state: AdditionalLicensePurchaseState, allowedPaymentMethods?: Array<'PIX' | 'CREDIT_CARD'>, extraProps: Record<string, unknown> = {}) {
   return renderToStaticMarkup(createElement(AdditionalLicensePurchaseContent, {
     state,
     canRequestQuote: false,
     allowedPaymentMethods,
+    ...extraProps,
   }));
 }
 
@@ -232,14 +237,81 @@ test('PIX copy reports success only when the browser clipboard accepts the code'
   assert.equal(await copySeatExpansionPixCode('000201-pix', async () => { throw new Error('clipboard denied'); }), false);
 });
 
-test('closing and reopening a pending payment keeps its expansion and rechecks status without cancellation', () => {
+test('closing and reopening a pending payment keeps its expansion and rechecks status', () => {
   const dialog = readFileSync(new URL('../src/components/AdditionalLicensePurchaseDialog.tsx', import.meta.url), 'utf8');
   const api = readFileSync(new URL('../src/auth/api.ts', import.meta.url), 'utf8');
   assert.match(dialog, /const reopened = open && !lastOpenRef\.current/u);
   assert.match(dialog, /if \(currentExpansion\?\.organizationId === organizationId\) void refreshStatus\(\)/u);
   assert.match(dialog, /if \(!open\) return undefined/u);
-  assert.doesNotMatch(dialog, /Cancelar pedido/u);
-  assert.doesNotMatch(api, /cancelDashboardSeatExpansion|DELETE\s+\/dashboard\/billing\/seats/u);
+  assert.match(dialog, /Cancelar cobrança/u);
+  assert.match(api, /cancelDashboardSeatExpansion/u);
+});
+
+test('only pending or unknown charges can be offered for cancellation', () => {
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'PAYMENT_PENDING', paymentStatus: 'pending' }), true);
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'PAYMENT_PENDING', paymentStatus: 'CONFIRMED' }), false);
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'PAYMENT_UNKNOWN', paymentStatus: null }), true);
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'CHECKOUT_PENDING', paymentStatus: null }), false);
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'APPLIED', paymentStatus: 'confirmed' }), false);
+  assert.equal(canCancelSeatExpansion({ ...expansionFixture, status: 'EXPIRED', paymentStatus: 'canceled', cancellation: { result: 'already_canceled', state: 'CANCELED' } }), false);
+});
+
+test('authorized owner sees the cancellation flow for pending card payments and only confirms after review', () => {
+  const pendingCard = { kind: 'payment_pending', expansion: { ...expansionFixture, status: 'PAYMENT_PENDING', paymentMethod: 'CREDIT_CARD', paymentStatus: 'pending' } } as const;
+  const hidden = render(pendingCard);
+  assert.doesNotMatch(hidden, /Cancelar cobrança/u);
+  const visible = render(pendingCard, undefined, { canCancelCharge: true, cancellationPhase: 'idle' });
+  assert.match(visible, /Cancelar cobrança/u);
+  assert.doesNotMatch(visible, /Confirmar cancelamento/u);
+  const confirming = render(pendingCard, undefined, { canCancelCharge: true, cancellationPhase: 'confirm' });
+  assert.match(confirming, /Cancelar cobrança?/u);
+  assert.match(confirming, /A cobrança referente às licenças adicionais será cancelada/u);
+  assert.match(confirming, /Seu plano atual e suas licenças contratadas não serão alterados/u);
+  assert.match(confirming, /Voltar/u);
+  assert.match(confirming, /Confirmar cancelamento/u);
+  const submitting = render(pendingCard, undefined, { canCancelCharge: true, cancellationPhase: 'submitting' });
+  assert.match(submitting, /Cancelando cobrança\.\.\./u);
+  assert.doesNotMatch(submitting, /Confirmar cancelamento/u);
+});
+
+test('confirmed cancellation removes the PIX payment artifacts and enables a new quote', () => {
+  const expansion = {
+    ...expansionFixture,
+    status: 'EXPIRED',
+    paymentMethod: 'PIX',
+    paymentStatus: 'canceled',
+    pix: null,
+    cancellation: { result: 'canceled', state: 'CANCELED' },
+  } as const;
+  const html = render({ kind: 'payment_canceled', expansion }, undefined, { onRequestNewQuote() {} });
+  assert.match(html, /Cobrança cancelada com sucesso\./u);
+  assert.match(html, /A capacidade contratada e o vencimento original não foram alterados/u);
+  assert.match(html, /Fazer nova cotação/u);
+  assert.doesNotMatch(html, /Código PIX|QR Code PIX|Atualizar situação/u);
+});
+
+test('an expired quote is not confused with an expansion whose payment was canceled', () => {
+  const expiredQuote = stateForSeatExpansion({ ...expansionFixture, status: 'EXPIRED' }, Date.parse('2026-12-04T12:00:00.000Z'));
+  const canceled = stateForSeatExpansion({ ...expansionFixture, status: 'EXPIRED', paymentStatus: 'canceled', cancellation: { result: 'canceled', state: 'CANCELED' } }, Date.parse('2026-12-04T12:00:00.000Z'));
+  assert.equal(expiredQuote.kind, 'quote_expired');
+  assert.equal(canceled.kind, 'payment_canceled');
+});
+
+test('cancellation errors explain races and uncertain provider reconciliation without claiming success', () => {
+  assert.equal(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_PAYMENT_ALREADY_CONFIRMED'), 'O pagamento já foi confirmado. Não foi possível cancelar esta cobrança.');
+  assert.match(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_ALREADY_APPLIED'), /expansão já foi aplicada/u);
+  assert.match(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_CANCELLATION_IN_PROGRESS'), /confirmando o cancelamento/u);
+  assert.match(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_CANCELLATION_NOT_CONFIRMED'), /continua pagável/u);
+  assert.match(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_CANCELLATION_RECONCILIATION_REQUIRED', 503), /resultado ainda é incerto/u);
+  assert.match(seatExpansionCancellationErrorMessage('SEAT_EXPANSION_NOT_CANCELLABLE', 409), /não pode ser cancelada/u);
+});
+
+test('confirmed cancellation invalidates only selected organization billing caches', () => {
+  const received: unknown[] = [];
+  const unsubscribe = subscribeDashboardInvalidation((event) => received.push(event));
+  invalidateAfterSeatExpansionCanceled('org-canceled');
+  unsubscribe();
+  assert.deepEqual(received, [{ organizationId: 'org-canceled', scopes: ['billing'], reason: 'BILLING_PAYMENT_CHANGED' }]);
 });
 
 test('quantity control has accessible increment and decrement actions', () => {

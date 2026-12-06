@@ -48,6 +48,16 @@ export type DashboardRecoveryFrequency = "monthly" | "semiannual" | "annual";
 export type DashboardRecoveryPaymentMethod = "PIX" | "CREDIT_CARD";
 
 export type DashboardSeatExpansionStatus = "QUOTED" | "CHECKOUT_PENDING" | "PAYMENT_CREATING" | "PAYMENT_PENDING" | "PAYMENT_UNKNOWN" | "PAYMENT_FAILED" | "EXPIRED" | "APPLIED" | "REFUND_PENDING" | "REFUNDED" | "CHARGEBACK" | "CAPACITY_REVIEW_REQUIRED";
+export type DashboardSeatExpansionCancellation = {
+  result: "canceled" | "already_canceled" | "cancellation_in_progress";
+  state: "CANCELED" | "CANCELLATION_IN_PROGRESS";
+} | null;
+export interface DashboardSeatExpansionCancellationResult {
+  id: string;
+  status: "EXPIRED";
+  paymentStatus: "canceled";
+  cancellation: { result: "canceled" | "already_canceled"; state: "CANCELED" };
+}
 export interface DashboardSeatExpansion {
   id: string;
   organizationId: string;
@@ -75,6 +85,7 @@ export interface DashboardSeatExpansion {
   pix: { payload: string; encodedImage: string; expiresAt: string } | null;
   appliedAt: string | null;
   capacityReviewRequired: boolean;
+  cancellation?: DashboardSeatExpansionCancellation;
 }
 
 export interface DashboardRecoveryPlanOption {
@@ -414,6 +425,9 @@ type ApiEnvelope<T> = {
     message?: unknown;
     details?: unknown;
     availableOrganizations?: unknown;
+    state?: unknown;
+    retryAfterSeconds?: unknown;
+    providerStatus?: unknown;
     requestId?: unknown;
   };
 };
@@ -681,7 +695,17 @@ async function requestOnce<T>(path: string, init: RequestInit = {}, accessToken?
   const body = await response.json().catch(() => null) as ApiEnvelope<T> | null;
   const error = body?.error;
   if (!response.ok || body?.ok === false) {
-    const errorDetails = error?.details ?? (error?.code === "RECOVERY_CAPACITY_EXCEEDED"
+    const hasBillingErrorMetadata = typeof error?.state === "string" || typeof error?.retryAfterSeconds === "number" || typeof error?.providerStatus === "string";
+    const billingErrorMetadata = hasBillingErrorMetadata ? {
+      ...(typeof error?.state === "string" ? { state: error.state } : {}),
+      ...(typeof error?.retryAfterSeconds === "number" ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+      ...(typeof error?.providerStatus === "string" ? { providerStatus: error.providerStatus } : {}),
+    } : {};
+    const errorDetails = error?.details && typeof error.details === "object"
+      ? { ...(error.details as Record<string, unknown>), ...billingErrorMetadata }
+      : hasBillingErrorMetadata
+        ? billingErrorMetadata
+        : error?.details ?? (error?.code === "RECOVERY_CAPACITY_EXCEEDED"
       ? {
         ...(typeof (error as Record<string, unknown>).occupiedSeats === "number" ? { occupiedSeats: (error as Record<string, unknown>).occupiedSeats } : {}),
         ...(typeof (error as Record<string, unknown>).requestedSeats === "number" ? { requestedSeats: (error as Record<string, unknown>).requestedSeats } : {}),
@@ -892,6 +916,10 @@ export function dashboardSeatExpansion(value: unknown): DashboardSeatExpansion {
     && typeof item.pix.encodedImage === "string" && timestampValid(item.pix.expiresAt));
   const paymentMethodValid = item?.paymentMethod === null || item?.paymentMethod === "PIX" || item?.paymentMethod === "CREDIT_CARD";
   const nullableString = (input: unknown) => input === null || typeof input === "string";
+  const cancellationValid = item?.cancellation === undefined || item.cancellation === null
+    || (!!item.cancellation && typeof item.cancellation === "object"
+      && ["canceled", "already_canceled", "cancellation_in_progress"].includes((item.cancellation as { result?: unknown }).result as string)
+      && ["CANCELED", "CANCELLATION_IN_PROGRESS"].includes((item.cancellation as { state?: unknown }).state as string));
   if (!item || typeof item.id !== "string" || typeof item.organizationId !== "string" || typeof item.contractId !== "string"
     || !seatPlanValid(item.plan) || !safeCount(item.currentSeats, 1) || !safeCount(item.additionalSeats, 1)
     || !safeCount(item.seatsAfterPayment, 1) || item.seatsAfterPayment !== item.currentSeats + item.additionalSeats
@@ -901,7 +929,7 @@ export function dashboardSeatExpansion(value: unknown): DashboardSeatExpansion {
     || !timestampValid(item.quoteValidUntil) || !safeCount(item.contractVersion, 1)
     || !seatExpansionStatuses.has(item.status as DashboardSeatExpansionStatus) || !paymentMethodValid
     || !nullableString(item.paymentStatus) || !nullableString(item.orderId) || !nullableString(item.paymentId)
-    || !nullableString(item.invoiceUrl) || !pixValid || !nullableString(item.appliedAt)
+    || !nullableString(item.invoiceUrl) || !pixValid || !nullableString(item.appliedAt) || !cancellationValid
     || typeof item.capacityReviewRequired !== "boolean") {
     throw new ApiError("Estado de expansão de licenças inválido.", 502, "INVALID_API_RESPONSE");
   }
@@ -948,12 +976,30 @@ export async function checkoutDashboardSeatExpansion(
   return dashboardSeatExpansion(result);
 }
 
-export async function getDashboardSeatExpansion(accessToken: string, organizationId: string, expansionId: string) {
+export async function getDashboardSeatExpansion(accessToken: string, organizationId: string, expansionId: string, signal?: AbortSignal) {
   if (!expansionId.trim()) throw new ApiError("Identificador da expansão inválido.", 400, "INVALID_EXPANSION_ID");
   const result = await request<unknown>(`/dashboard/billing/seats/expansions/${encodeURIComponent(expansionId)}`, {
-    headers: seatExpansionOrganizationHeaders(organizationId),
+    headers: seatExpansionOrganizationHeaders(organizationId), ...(signal ? { signal } : {}),
   }, accessToken);
   return dashboardSeatExpansion(result);
+}
+
+export async function cancelDashboardSeatExpansion(accessToken: string, organizationId: string, expansionId: string, signal?: AbortSignal): Promise<DashboardSeatExpansionCancellationResult> {
+  if (!expansionId.trim()) throw new ApiError("Identificador da expansão inválido.", 400, "INVALID_EXPANSION_ID");
+  const result = await request<unknown>(`/dashboard/billing/seats/expansions/${encodeURIComponent(expansionId)}/cancel`, {
+    method: "POST",
+    headers: { ...seatExpansionOrganizationHeaders(organizationId), "content-type": "application/json" },
+    body: JSON.stringify({}),
+    ...(signal ? { signal } : {}),
+  }, accessToken);
+  const item = result as Partial<DashboardSeatExpansionCancellationResult> | null;
+  const cancellation = item?.cancellation;
+  if (!item || item.id !== expansionId || item.status !== "EXPIRED" || item.paymentStatus !== "canceled"
+    || !cancellation || !["canceled", "already_canceled"].includes(cancellation.result)
+    || cancellation.state !== "CANCELED") {
+    throw new ApiError("Resposta de cancelamento da cobrança inválida.", 502, "INVALID_API_RESPONSE");
+  }
+  return item as DashboardSeatExpansionCancellationResult;
 }
 
 function recoveryOrganizationHeaders(organizationId: string) {

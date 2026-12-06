@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkoutDashboardSeatExpansion, getDashboardSeatExpansion, quoteDashboardSeatExpansion } from '../src/auth/api.ts';
+import { cancelDashboardSeatExpansion, checkoutDashboardSeatExpansion, getDashboardSeatExpansion, quoteDashboardSeatExpansion } from '../src/auth/api.ts';
 
 const record = {
   id: '9cbb34bd-1c35-4781-baa9-7062eba443a0', organizationId: 'org-a', contractId: 'contract-a', plan: 'annual',
@@ -90,5 +90,55 @@ test('status query encodes the expansion id and scopes it to the selected organi
     assert.equal(result.status, 'APPLIED');
     assert.equal(seen.url, `/dashboard/billing/seats/expansions/${record.id}`);
     assert.equal(new Headers(seen.init?.headers).get('x-organization-id'), 'org-a');
+  } finally { restore(); }
+});
+
+test('cancel uses the official expansion id route, authenticated organization and empty body', async () => {
+  let seen: { url?: string; init?: RequestInit } = {};
+  const restore = withFetch((url, init) => {
+    seen = { url, init };
+    return Response.json({ ok: true, data: {
+      id: record.id, status: 'EXPIRED', paymentStatus: 'canceled',
+      cancellation: { result: 'canceled', state: 'CANCELED' },
+    } });
+  });
+  try {
+    const result = await cancelDashboardSeatExpansion('access-token', 'org-a', record.id);
+    assert.deepEqual(result, {
+      id: record.id, status: 'EXPIRED', paymentStatus: 'canceled',
+      cancellation: { result: 'canceled', state: 'CANCELED' },
+    });
+    assert.equal(seen.url, `/dashboard/billing/seats/expansions/${record.id}/cancel`);
+    assert.equal(seen.init?.method, 'POST');
+    assert.equal(new Headers(seen.init?.headers).get('x-organization-id'), 'org-a');
+    assert.equal(new Headers(seen.init?.headers).get('authorization'), 'Bearer access-token');
+    assert.deepEqual(JSON.parse(String(seen.init?.body)), {});
+    assert.equal(new Headers(seen.init?.headers).has('idempotency-key'), false);
+  } finally { restore(); }
+});
+
+test('cancel accepts the idempotent already-canceled response and rejects another expansion id', async () => {
+  const restore = withFetch(() => Response.json({ ok: true, data: {
+    id: record.id, status: 'EXPIRED', paymentStatus: 'canceled',
+    cancellation: { result: 'already_canceled', state: 'CANCELED' },
+  } }));
+  try {
+    const result = await cancelDashboardSeatExpansion('access-token', 'org-a', record.id);
+    assert.equal(result.cancellation.result, 'already_canceled');
+    await assert.rejects(cancelDashboardSeatExpansion('access-token', 'org-a', `${record.id}-other`), (error: any) => error.code === 'INVALID_API_RESPONSE');
+  } finally { restore(); }
+});
+
+test('cancellation conflict preserves backend state and retryAfterSeconds for reconciliation', async () => {
+  const restore = withFetch(() => Response.json({ ok: false, error: {
+    code: 'SEAT_EXPANSION_CANCELLATION_IN_PROGRESS', message: 'Cancelando',
+    state: 'CANCELLATION_IN_PROGRESS', retryAfterSeconds: 3,
+  } }, { status: 409 }));
+  try {
+    await assert.rejects(cancelDashboardSeatExpansion('access-token', 'org-a', record.id), (error: any) => {
+      assert.equal(error.code, 'SEAT_EXPANSION_CANCELLATION_IN_PROGRESS');
+      assert.deepEqual(error.details, { state: 'CANCELLATION_IN_PROGRESS', retryAfterSeconds: 3 });
+      return true;
+    });
   } finally { restore(); }
 });

@@ -13,7 +13,7 @@ export type AdditionalLicensePurchaseState =
   | { kind: 'quote_expired'; quote: AdditionalLicenseQuote }
   | { kind: 'confirmation'; quote: AdditionalLicenseQuote; selectedPaymentMethod: 'PIX' | 'CREDIT_CARD' }
   | { kind: 'checkout_loading'; quote: AdditionalLicenseQuote }
-  | { kind: 'payment_pending' | 'payment_unknown' | 'payment_failed' | 'expansion_processing' | 'applied' | 'refund_pending' | 'refunded' | 'chargeback' | 'capacity_review_required'; expansion: DashboardSeatExpansion }
+  | { kind: 'payment_pending' | 'payment_unknown' | 'payment_failed' | 'expansion_processing' | 'payment_canceled' | 'applied' | 'refund_pending' | 'refunded' | 'chargeback' | 'capacity_review_required'; expansion: DashboardSeatExpansion }
   | { kind: 'communication_error'; quantity: number; message: string; quote?: AdditionalLicenseQuote; expansion?: DashboardSeatExpansion };
 
 export function parseSeatExpansionRecord(value: unknown) {
@@ -34,6 +34,37 @@ export function isSeatExpansionFeatureEnabled(env: Record<string, string | undef
 export function seatExpansionPaymentMethods(expansionEnabled: boolean): Array<'PIX' | 'CREDIT_CARD'> {
   if (!expansionEnabled) return [];
   return ['PIX', 'CREDIT_CARD'];
+}
+
+export function canCancelSeatExpansion(expansion: DashboardSeatExpansion) {
+  if (expansion.cancellation?.state === 'CANCELED' || expansion.cancellation?.state === 'CANCELLATION_IN_PROGRESS') return false;
+  if (expansion.status === 'PAYMENT_UNKNOWN') return true;
+  if (expansion.status !== 'PAYMENT_PENDING') return false;
+  const paymentStatus = expansion.paymentStatus?.trim().toLowerCase();
+  return paymentStatus === undefined || paymentStatus === null || paymentStatus === '' || paymentStatus === 'pending' || paymentStatus === 'overdue';
+}
+
+export function seatExpansionCancellationErrorMessage(code: string | undefined, statusCode?: number) {
+  const messages: Record<string, string> = {
+    SEAT_EXPANSION_PAYMENT_ALREADY_CONFIRMED: 'O pagamento já foi confirmado. Não foi possível cancelar esta cobrança.',
+    SEAT_EXPANSION_ALREADY_APPLIED: 'A expansão já foi aplicada. Estamos atualizando a capacidade da equipe.',
+    SEAT_EXPANSION_CANCELLATION_IN_PROGRESS: 'Estamos confirmando o cancelamento da cobrança.',
+    SEAT_EXPANSION_CANCELLATION_NOT_CONFIRMED: 'A cobrança continua pagável. Você pode tentar cancelar novamente.',
+    SEAT_EXPANSION_CANCELLATION_RECONCILIATION_REQUIRED: 'O resultado ainda é incerto. Atualizaremos a situação antes de permitir outra tentativa.',
+    SEAT_EXPANSION_PAYMENT_RECONCILIATION_REQUIRED: 'Não foi possível confirmar a cobrança com segurança. Atualize a situação antes de tentar novamente.',
+    SEAT_EXPANSION_NOT_CANCELLABLE: 'Esta cobrança não pode ser cancelada neste estado.',
+    SEAT_EXPANSION_PROVIDER_STATE_NOT_CANCELLABLE: 'O provedor ainda não confirmou que esta cobrança pode ser cancelada.',
+    SEAT_EXPANSION_ENVIRONMENT_MISMATCH: 'A cobrança não pertence ao ambiente financeiro ativo. Fale com a equipe Ceruti.',
+    SEAT_EXPANSION_NOT_FOUND: 'Esta expansão não foi encontrada nesta organização. Atualize os dados antes de continuar.',
+  };
+  if (statusCode === 401) return 'Sua sessão expirou. Atualize a página e confirme a situação da cobrança.';
+  if (statusCode === 403) return 'Sua autorização para gerenciar o billing mudou. Atualize a página para conferir o acesso.';
+  if (code && messages[code]) return messages[code];
+  if (statusCode === 400) return 'Não foi possível validar a solicitação. Atualize a situação e tente novamente.';
+  if (statusCode === 404) return 'A expansão não foi encontrada nesta organização. Atualize os dados antes de continuar.';
+  if (statusCode === 409) return 'A cobrança mudou de estado e não pôde ser cancelada. Atualize a situação.';
+  if (statusCode === 503) return 'O resultado ainda é incerto. Atualize a situação antes de tentar novamente.';
+  return 'Não foi possível confirmar o cancelamento. A cobrança continua vinculada à mesma expansão.';
 }
 
 export function seatExpansionErrorMessage(code: string | undefined, statusCode?: number, phase: 'quote' | 'checkout' | 'status' = 'checkout') {
@@ -85,6 +116,12 @@ export function invalidateAfterAdditionalLicenseExpansionApplied(organizationId:
   invalidateDashboardQueries(organizationId, ['overview', 'team', 'monitoring', 'billing'], 'CAPACITY_CHANGED');
 }
 
+/** Refresh financial history only after the cancellation endpoint confirms it. */
+export function invalidateAfterSeatExpansionCanceled(organizationId: string) {
+  if (!organizationId.trim()) return;
+  invalidateDashboardQueries(organizationId, ['billing'], 'BILLING_PAYMENT_CHANGED');
+}
+
 export function getSeatExpansionIdempotencyKey(
   current: { signature: string; key: string } | null,
   organizationId: string,
@@ -104,6 +141,9 @@ export function stateForSeatExpansion(expansion: DashboardSeatExpansion, now = D
     additionalAmount: expansion.additionalAmount, additionalMonthlyEquivalent: expansion.additionalMonthlyEquivalent,
     dueOn: expansion.dueOn, quoteValidUntil: expansion.quoteValidUntil, status: expansion.status,
   };
+  if (expansion.status === 'EXPIRED' && expansion.cancellation?.state === 'CANCELED') {
+    return { kind: 'payment_canceled', expansion };
+  }
   const kindByStatus: Partial<Record<DashboardSeatExpansionStatus, Extract<AdditionalLicensePurchaseState, { expansion: DashboardSeatExpansion }>['kind']>> = {
     CHECKOUT_PENDING: 'expansion_processing', PAYMENT_CREATING: 'expansion_processing', PAYMENT_PENDING: 'payment_pending',
     PAYMENT_UNKNOWN: 'payment_unknown', PAYMENT_FAILED: 'payment_failed', APPLIED: 'applied', REFUND_PENDING: 'refund_pending',

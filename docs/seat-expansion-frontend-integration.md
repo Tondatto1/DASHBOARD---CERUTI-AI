@@ -68,4 +68,10 @@ A cotação não retorna uma lista de formas de pagamento elegíveis. Por isso, 
 
 O link "Ver fatura" na visão geral usa exclusivamente o `invoiceUrl` de resumo associado ao `contract.sourceOrderId`. O histórico recente de pagamentos, o tipo do pagamento e a fatura de expansão não são usados como fallback. A URL continua validada por `safeInvoiceUrl`.
 
+### Cancelamento de cobrança de expansão
+
+O modal permite ao OWNER autorizado solicitar `POST /dashboard/billing/seats/expansions/{expansionId}/cancel` com corpo `{}` e `x-organization-id`. O identificador enviado é o da expansão. O endpoint é idempotente por expansão e não recebe `Idempotency-Key`. O frontend só apresenta cancelamento concluído quando o POST retorna `status: EXPIRED` com `cancellation.state: CANCELED`, ou o endpoint de status confirma essa projeção; `EXPIRED` sem a projeção significa apenas cotação expirada.
+
+Conflitos e resultados incertos consultam o endpoint de status em tentativas limitadas, respeitando `retryAfterSeconds`. O frontend não repete automaticamente o POST e não altera capacidade otimisticamente. O histórico e o resumo financeiro são invalidados apenas após a confirmação de cancelamento. O PIX usa somente `pix.expiresAt` como validade do QR Code; vencimento da cobrança e período contratual são datas distintas.
+
 Enquanto a resposta da expansão está sem `pix.encodedImage`, a tela de pagamento mostra um skeleton. Se a imagem não aparecer dentro do timeout de 10 segundos, a interface apresenta erro e permite consultar novamente o estado da mesma expansão.

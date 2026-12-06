@@ -1,7 +1,7 @@
 import { dashboardKeysForScopes, type DashboardScope } from './keys';
 import { dashboardDataCache } from './cache';
 
-export type DashboardInvalidationReason = 'FIELD_PLAN_GENERATED' | 'CONVERSATION_MESSAGE_CREATED' | 'TEAM_CHANGED' | 'CAPACITY_CHANGED' | 'RECONNECTED';
+export type DashboardInvalidationReason = 'FIELD_PLAN_GENERATED' | 'CONVERSATION_MESSAGE_CREATED' | 'TEAM_CHANGED' | 'CAPACITY_CHANGED' | 'BILLING_PAYMENT_CHANGED' | 'RECONNECTED';
 export interface DashboardInvalidationEvent {
   organizationId: string;
   scopes: DashboardScope[];
@@ -20,7 +20,7 @@ export function shouldRefreshConversationHistory(
 }
 
 const scopes = new Set<DashboardScope>(['overview', 'team', 'monitoring', 'billing']);
-const reasons = new Set<DashboardInvalidationReason>(['FIELD_PLAN_GENERATED', 'CONVERSATION_MESSAGE_CREATED', 'TEAM_CHANGED', 'CAPACITY_CHANGED']);
+const reasons = new Set<DashboardInvalidationReason>(['FIELD_PLAN_GENERATED', 'CONVERSATION_MESSAGE_CREATED', 'TEAM_CHANGED', 'CAPACITY_CHANGED', 'BILLING_PAYMENT_CHANGED']);
 const subscribers = new Set<(event: DashboardInvalidationEvent, keys: ReturnType<typeof dashboardKeysForScopes>) => void>();
 
 export function parseDashboardInvalidation(value: unknown): DashboardInvalidationEvent | null {
