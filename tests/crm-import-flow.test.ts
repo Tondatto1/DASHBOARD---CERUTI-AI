@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyBulkImportChoice, canExecuteCrmImport, choicesForPreview, createCrmImportAttempt, crmImportFieldsForContext, eligibleImportReviewRows, importEntities, importFailureMessage, importStepAfter, importStepBefore, importReviewSummary, isImportAnalysisComplete, isImportWorksheetSelectionPending, isUncertainCrmImportExecution, localizedImportIssue, localizedImportRecordStatus, primaryImportEntities, relationshipImportFieldsForContext, selectExternalIdentifierColumn, suggestedImportMapping, contextualImportMapping, updateImportChoice, validateCrmImportFile, validateImportExecution, sampleValueForColumn, reviewReadinessMessage, supportsExternalIdentifier } from "../src/dashboard/crm/import-flow";
+import { applyBulkImportChoice, canExecuteCrmImport, choicesForPreview, createCrmImportAttempt, crmImportFieldsForContext, eligibleImportReviewRows, filterImportAnalysisColumns, filterImportPreviewRecords, importEntities, importFailureMessage, importIssuesForRow, importStepAfter, importStepBefore, importReviewSummary, isImportAnalysisComplete, isImportWorksheetSelectionPending, isUncertainCrmImportExecution, localizedImportIssue, localizedImportRecordStatus, pageImportPreviewRecords, primaryImportEntities, relationshipImportFieldsForContext, selectExternalIdentifierColumn, suggestedImportMapping, contextualImportMapping, updateImportChoice, validateCrmImportFile, validateImportExecution, sampleValueForColumn, reviewReadinessMessage, supportsExternalIdentifier } from "../src/dashboard/crm/import-flow";
 import type { CrmImportAnalyze, CrmImportChoice, CrmImportPreview, CrmImportSchema } from "../src/dashboard/crm/imports";
 
 const analysis: CrmImportAnalyze = {
@@ -17,11 +17,12 @@ const preview: CrmImportPreview = {
   issues: [], mappingIssues: [], authorization: { executionStatus: "REQUIRES_REAUTHORIZATION" }, limits: {} as never,
 };
 
-test("upload validates extension, empty content, and the one MiB execution limit", () => {
-  assert.equal(validateCrmImportFile(new File(["a,b\n1,2"], "data.csv")), null);
+test("upload applies limits supplied by the server instead of a frontend file-size constant", () => {
+  assert.equal(validateCrmImportFile(new File(["a,b\n1,2"], "data.csv"), 2 * 1024 * 1024), null);
   assert.match(validateCrmImportFile(new File(["x"], "data.json")) || "", /CSV ou XLSX/);
   assert.match(validateCrmImportFile(new File([], "empty.csv")) || "", /vazio/);
-  assert.match(validateCrmImportFile(new File([new Uint8Array(1024 * 1024 + 1)], "big.xlsx")) || "", /1 MiB/);
+  assert.match(validateCrmImportFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.xlsx"), 2 * 1024 * 1024) || "", /2 MiB/);
+  assert.equal(validateCrmImportFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.xlsx")), null);
 });
 
 test("mapping keeps only confident suggestions and derives explicit decisions per mapped entity", () => {
@@ -29,19 +30,20 @@ test("mapping keeps only confident suggestions and derives explicit decisions pe
   assert.deepEqual(mapping, [{ columnIndex: 0, targetKey: "customer.displayName" }, { columnIndex: 1, targetKey: null }]);
   assert.deepEqual(importEntities([{ columnIndex: 0, targetKey: "customer.displayName" }, { columnIndex: 1, targetKey: "contact.email" }]), ["customer", "contact"]);
   const choices = choicesForPreview(preview, mapping);
-  assert.deepEqual(choices, [{ rowNumber: 2, entity: "customer", action: "" }]);
-  assert.ok(validateImportExecution(preview, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file").some((issue) => issue.includes("Escolha uma ação")));
+  assert.deepEqual(choices, [{ rowNumber: 2, entity: "customer", action: "CREATE" }]);
+  assert.deepEqual(validateImportExecution(preview, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file", 25), []);
   assert.deepEqual(updateImportChoice(choices, 2, "customer", "LINK_EXISTING", " cust-1 "), [{ rowNumber: 2, entity: "customer", action: "LINK_EXISTING", targetRecordId: "cust-1" }]);
 });
 
-test("the four-step flow moves forward and backward without skipping its sequence", () => {
-  assert.equal(importStepAfter("file"), "columns");
-  assert.equal(importStepAfter("columns"), "review");
+test("five-step flow provides explicit source, mapping, review, confirmation and result stages", () => {
+  assert.equal(importStepAfter("source"), "mapping");
+  assert.equal(importStepAfter("mapping"), "review");
   assert.equal(importStepAfter("review"), "confirmation");
-  assert.equal(importStepAfter("confirmation"), "confirmation");
-  assert.equal(importStepBefore("confirmation"), "review");
-  assert.equal(importStepBefore("columns"), "file");
-  assert.equal(importStepBefore("file"), "file");
+  assert.equal(importStepAfter("confirmation"), "result");
+  assert.equal(importStepAfter("result"), "result");
+  assert.equal(importStepBefore("result"), "confirmation");
+  assert.equal(importStepBefore("mapping"), "source");
+  assert.equal(importStepBefore("source"), "source");
 });
 
 test("column suggestions follow the selected entity and keep external IDs outside commercial mapping", () => {
@@ -80,6 +82,14 @@ test("column suggestions follow the selected entity and keep external IDs outsid
   assert.equal(contextualImportMapping(contextualAnalysis, fields, "farm")[1]?.targetKey, "farm.municipality");
 });
 
+test("mapping search covers source columns, selected targets and trusted API suggestions while pending filter stays exact", () => {
+  const fields = [{ key: "customer.displayName", label: "Nome do cliente" }, { key: "contact.email", label: "E-mail do contato" }];
+  const mapped = [{ columnIndex: 0, targetKey: "customer.displayName" }, { columnIndex: 1, targetKey: null }];
+  assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { query: "cliente" }).map((column) => column.index), [0]);
+  assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { query: "e-mail" }).map((column) => column.index), [1]);
+  assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { pendingOnly: true }).map((column) => column.index), [1]);
+});
+
 test("review localizes API statuses and bulk choices expand only over eligible rows", () => {
   const review: CrmImportPreview = {
     ...preview,
@@ -112,6 +122,55 @@ test("review localizes API statuses and bulk choices expand only over eligible r
     message: "Mais de uma coluna aponta para este campo.",
     guidance: "Mantenha apenas uma coluna com esse destino e ignore as outras.",
   });
+});
+
+test("review issues attach by structured row number so row 1 never captures row 19", () => {
+  const review: CrmImportPreview = { ...preview, records: [
+    { ...preview.records[0]!, rowNumber: 1, status: "INVALID" },
+    { ...preview.records[0]!, rowNumber: 19, status: "INVALID" },
+  ], issues: [
+    { row: 1, columnIndex: 0, header: "Nome", target: "customer.displayName", code: "REQUIRED", message: "Nome obrigatório", severity: "ERROR" },
+    { row: 19, columnIndex: 1, header: "E-mail", target: "contact.email", code: "INVALID_EMAIL", message: "E-mail inválido", severity: "ERROR" },
+  ] };
+  assert.deepEqual(importIssuesForRow(review, 1).map((issue) => issue.message), ["Este campo é obrigatório."]);
+  assert.deepEqual(importIssuesForRow(review, 19).map((issue) => issue.message), ["E-mail inválido"]);
+});
+
+test("review filters use only server preview statuses, decisions, issues and sampled values", () => {
+  const review: CrmImportPreview = { ...preview, records: [
+    { ...preview.records[0]!, rowNumber: 2, status: "VALID" },
+    { ...preview.records[0]!, rowNumber: 3, status: "REVIEW_REQUIRED", unresolvedReferences: [{ target: "customer", targetEntity: "customer", resolution: "AMBIGUOUS" }] },
+    { ...preview.records[0]!, rowNumber: 4, status: "INVALID" },
+    { ...preview.records[0]!, rowNumber: 5, status: "VALID" },
+  ], issues: [
+    { row: 3, columnIndex: 0, header: "Cliente", target: "customer.displayName", code: "DUPLICATE_CANDIDATE", message: "Há mais de uma correspondência.", severity: "WARNING" },
+    { row: 4, columnIndex: 0, header: "Cliente", target: "customer.displayName", code: "REQUIRED", message: "Cliente obrigatório.", severity: "ERROR" },
+  ] };
+  const decisions = [
+    { rowNumber: 2, entity: "customer" as const, action: "CREATE" as const },
+    { rowNumber: 3, entity: "customer" as const, action: "" as const },
+    { rowNumber: 4, entity: "customer" as const, action: "" as const },
+    { rowNumber: 5, entity: "customer" as const, action: "SKIP" as const },
+  ];
+  const options = (filter: "all" | "ready" | "error" | "duplicates" | "warnings" | "ignored", query = "") => ({ filter, query, decisions, samples: [{ rowNumber: 2, values: ["Fazenda Boa Vista"] }] });
+  assert.deepEqual(filterImportPreviewRecords(review, options("all")).map((record) => record.rowNumber), [2, 3, 4, 5]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("ready")).map((record) => record.rowNumber), [2]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("error")).map((record) => record.rowNumber), [4]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("duplicates")).map((record) => record.rowNumber), [3]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("warnings")).map((record) => record.rowNumber), [3]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("ignored")).map((record) => record.rowNumber), [5]);
+  assert.deepEqual(filterImportPreviewRecords(review, options("all", "Boa Vista")).map((record) => record.rowNumber), [2]);
+});
+
+test("review pagination is stable for empty and oversized pages and bulk actions can target selected eligible rows", () => {
+  const records = Array.from({ length: 120 }, (_, index) => ({ ...preview.records[0]!, rowNumber: index + 2 }));
+  assert.equal(pageImportPreviewRecords(records, 0, 50).records.length, 50);
+  assert.equal(pageImportPreviewRecords(records, 2, 50).records.length, 20);
+  assert.equal(pageImportPreviewRecords(records, 99, 50).page, 2);
+  assert.equal(pageImportPreviewRecords([], 0).pageCount, 1);
+  const review: CrmImportPreview = { ...preview, records: records.slice(0, 3) };
+  const decisions = choicesForPreview(review, [{ columnIndex: 0, targetKey: "customer.displayName" }]);
+  assert.deepEqual(applyBulkImportChoice(review, decisions, "customer", "SKIP", [3]).map((item) => item.action), ["CREATE", "SKIP", "CREATE"]);
 });
 
 test("analysis and preview failures allow safe retries and show only a request ID", () => {
@@ -161,7 +220,7 @@ test("only an uncertain confirmed execution recommends retrying the same idempot
   assert.match(importFailureMessage("execute", { status: 401 }), /sessão expirou/);
   assert.match(importFailureMessage("execute", { status: 403 }), /não permite/);
   assert.match(importFailureMessage("execute", { status: 409, code: "CRM_IMPORT_IDEMPOTENCY_CONFLICT" }), /outro conteúdo/);
-  assert.match(importFailureMessage("execute", { status: 413 }), /1 MiB/);
+  assert.match(importFailureMessage("execute", { status: 413 }), /limite permitido/);
   assert.match(importFailureMessage("execute", { status: 422, message: "Dados rejeitados" }), /Dados rejeitados/);
   assert.match(importFailureMessage("execute", { status: 429, retryAfter: "4" }), /após 4/);
   assert.doesNotMatch(importFailureMessage("analyze", { status: 503 }), /idempotência/);
@@ -176,10 +235,10 @@ test("execution requires explicit confirmation and a clean preview", () => {
 test("execution blocks rows above the backend cap and missing LINK_EXISTING target IDs", () => {
   const mapping = [{ columnIndex: 0, targetKey: "customer.displayName" }];
   const choices = [{ rowNumber: 2, entity: "customer" as const, action: "LINK_EXISTING" as const }];
-  const badLink = validateImportExecution(preview, mapping, choices, "CSV", "source-file");
+  const badLink = validateImportExecution(preview, mapping, choices, "CSV", "source-file", 25);
   assert.ok(badLink.some((issue) => issue.includes("ID do registro")));
   const tooMany = { ...preview, records: Array.from({ length: 26 }, (_, index) => ({ ...preview.records[0]!, rowNumber: index + 2 })) };
-  assert.ok(validateImportExecution(tooMany, mapping, tooMany.records.map((record) => ({ rowNumber: record.rowNumber, entity: "customer" as const, action: "CREATE" as const })), "CSV", "source-file").some((issue) => issue.includes("25 linhas")));
+  assert.ok(validateImportExecution(tooMany, mapping, tooMany.records.map((record) => ({ rowNumber: record.rowNumber, entity: "customer" as const, action: "CREATE" as const })), "CSV", "source-file", 25).some((issue) => issue.includes("25 linhas")));
 });
 
 test("a lower limit returned by schema is enforced by the client", () => {
@@ -201,8 +260,8 @@ test("future relationships are allowed only when their same-row target is not sk
     { rowNumber: 2, entity: "customer" as const, action: "CREATE" as const },
     { rowNumber: 2, entity: "farm" as const, action: "CREATE" as const },
   ];
-  assert.deepEqual(validateImportExecution(futureRelation, mapping, choices, "CSV", "source-file"), []);
-  assert.ok(validateImportExecution(futureRelation, mapping, [{ rowNumber: 2, entity: "customer", action: "SKIP" }, choices[1]!], "CSV", "source-file").some((issue) => issue.includes("não pode ser ignorada")));
+  assert.deepEqual(validateImportExecution(futureRelation, mapping, choices, "CSV", "source-file", 25), []);
+  assert.ok(validateImportExecution(futureRelation, mapping, [{ rowNumber: 2, entity: "customer", action: "SKIP" }, choices[1]!], "CSV", "source-file", 25).some((issue) => issue.includes("não pode ser ignorada")));
 });
 
 test("retry attempt retains an immutable file, choices, mapping, and stable key", () => {
