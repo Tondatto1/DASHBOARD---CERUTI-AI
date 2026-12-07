@@ -38,9 +38,9 @@ test("CRM renders a loading state for an authorized organization without mock re
   assert.match(markup, />Painel</);
   const mainNav = markup.match(/<nav[^>]*aria-label="Seções principais do CRM"[\s\S]*?<\/nav>/)?.[0] ?? "";
   assert.ok(mainNav, "CRM must expose its compact primary navigation");
-  assert.match(mainNav, /Gerenciar clientes/);
-  assert.match(mainNav, /Negócios finalizados/);
-  assert.match(mainNav, /Atualizar CRM/);
+  assert.match(markup, /aria-label="Gerenciar clientes"/);
+  assert.match(markup, /aria-label="Negócios finalizados"/);
+  assert.match(markup, /aria-label="Atualizar CRM"/);
   assert.doesNotMatch(mainNav, /Atividades|Metas comerciais/);
   assert.doesNotMatch(markup, /GESTÃO COMERCIAL|C1 Smoke Owner/);
 });

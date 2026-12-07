@@ -130,12 +130,15 @@ export const HEADER_DESCRIPTIONS: Record<string, { label: string; required: bool
   Ultimo_Contato: { label: "Último Contato", required: false, example: "Hoje às 14:00" },
 };
 
-/**
- * Escapa uma célula para formato CSV (RFC 4180)
- */
-function escapeCsvCell(val: unknown, delimiter = ";"): string {
+/** Escape CSV and neutralize spreadsheet formula prefixes without mutating CRM data. */
+export function escapeCsvCell(val: unknown, delimiter = ";"): string {
   if (val === null || val === undefined) return "";
-  const str = String(val).trim();
+  const source = String(val);
+  const trimmed = source.trim();
+  const numericText = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/u.test(trimmed);
+  const phoneText = /^\+?\d(?:[\d\s().-]*\d)$/u.test(trimmed) && trimmed.replace(/\D/gu, "").length >= 8;
+  const formulaPrefix = /^[\u0000-\u0020\u007F\u00A0\uFEFF]*[=+\-@]/u.test(source);
+  const str = formulaPrefix && !numericText && !phoneText ? `'${source}` : source;
   if (str.includes(delimiter) || str.includes('"') || str.includes("\n") || str.includes("\r")) {
     return `"${str.replace(/"/g, '""')}"`;
   }

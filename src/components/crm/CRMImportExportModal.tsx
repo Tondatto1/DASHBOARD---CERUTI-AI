@@ -53,7 +53,9 @@ interface CRMLegacyImportExportModalProps {
   onShowToast: (msg: string) => void;
 }
 
-const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
+type LegacyModalProps = CRMLegacyImportExportModalProps & { allowLocalImport: boolean };
+
+const LegacyCRMImportExportModal: React.FC<LegacyModalProps> = ({
   isOpen,
   onClose,
   deals,
@@ -61,8 +63,9 @@ const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
   tags,
   onImportSuccess,
   onShowToast,
+  allowLocalImport,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<"import" | "export">("import");
+  const [activeSubTab, setActiveSubTab] = useState<"import" | "export">(allowLocalImport ? "import" : "export");
 
   // Import State
   const [dragActive, setDragActive] = useState(false);
@@ -348,7 +351,7 @@ const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
                 Central Inteligente de Dados
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Importação adaptativa de qualquer planilha e exportação inteligente pronta para relatórios e Excel.
+                Exportação de dados do CRM para relatórios e planilhas.
               </p>
             </div>
           </div>
@@ -365,7 +368,7 @@ const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
 
         {/* Barra de Navegação: 2 Abas Diretas e Intuitivas */}
         <div className="px-6 pt-3 border-b border-slate-100 bg-white flex items-center space-x-4">
-          <button
+          {allowLocalImport && <button
             type="button"
             onClick={() => setActiveSubTab("import")}
             className={`pb-3 px-3 font-bold text-xs sm:text-sm border-b-2 transition-all flex items-center space-x-2 cursor-pointer ${
@@ -379,7 +382,7 @@ const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
             {analysis && (
               <span className="w-2 h-2 rounded-full bg-[#00a83e] animate-pulse" />
             )}
-          </button>
+          </button>}
 
           <button
             type="button"
@@ -398,7 +401,7 @@ const LegacyCRMImportExportModal: React.FC<CRMLegacyImportExportModalProps> = ({
         {/* Conteúdo com Scroll */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {/* ================= ABA 1: IMPORTAÇÃO INTELIGENTE ================= */}
-          {activeSubTab === "import" && (
+          {allowLocalImport && activeSubTab === "import" && (
             <div className="space-y-6">
               {/* Etapa 1: Sem arquivo selecionado -> Área de Upload Sem Fricção */}
               {!analysis && !rawJsonData && (
@@ -1057,13 +1060,14 @@ type CRMServerImportExportModalProps = {
   isOpen: boolean;
   onClose: () => void;
   client: ReturnType<typeof createCrmImportClient>;
+  organizationName?: string;
   onImportSuccess: (result: CrmImportExecution) => void;
 };
 
 export function CRMImportExportModal(props: CRMLegacyImportExportModalProps | CRMServerImportExportModalProps) {
   if (!props.isOpen) return null;
   if ("mode" in props) {
-    return <CRMServerImportWizard client={props.client} onClose={props.onClose} onSuccess={props.onImportSuccess} />;
+    return <CRMServerImportWizard client={props.client} organizationName={props.organizationName} onClose={props.onClose} onSuccess={props.onImportSuccess} />;
   }
-  return <LegacyCRMImportExportModal {...props} />;
+  return <LegacyCRMImportExportModal {...props} allowLocalImport={false} />;
 }

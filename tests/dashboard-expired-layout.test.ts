@@ -40,7 +40,7 @@ test("OWNER expired content keeps Planos recovery while locked modules show the 
   const plans = renderContent("OWNER", "planos");
   assert.match(plans, /Planos/u);
   assert.match(plans, /Carregando opções de recuperação/u);
-  assert.match(readFileSync(new URL("../src/components/RestrictedDashboard.tsx", import.meta.url), "utf8"), /RENOVAR PLANO ATUAL[\s\S]*?ESCOLHER ESTE PLANO/u);
+  assert.match(readFileSync(new URL("../src/components/RestrictedDashboard.tsx", import.meta.url), "utf8"), /Renovar assinatura[\s\S]*?Revisar alteração/u);
   const blocked = renderContent("OWNER", "visao-geral");
   assert.match(blocked, /Seu plano atual venceu\./u);
   assert.match(blocked, /PAGAR PLANO/u);

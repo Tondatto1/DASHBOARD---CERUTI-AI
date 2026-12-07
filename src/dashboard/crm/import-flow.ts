@@ -1,14 +1,22 @@
 import type { CrmImportAction, CrmImportAnalyze, CrmImportChoice, CrmImportEntity, CrmImportExecution, CrmImportField, CrmImportMapping, CrmImportPreview } from "./imports";
 
-export const CRM_IMPORT_EXECUTION_LIMITS = { maxRows: 25, maxFileBytes: 1024 * 1024 } as const;
-export type CrmImportStep = "file" | "columns" | "review" | "confirmation";
+export type CrmImportStep = "source" | "mapping" | "review" | "confirmation" | "result";
+export type CrmImportReviewFilter = "all" | "ready" | "error" | "duplicates" | "warnings" | "ignored";
+export const CRM_IMPORT_SOURCE_PRESETS = [
+  { id: "generic", label: "Planilha genérica", namespace: "dashboard-file" },
+  { id: "pipedrive", label: "Pipedrive", namespace: "pipedrive" },
+  { id: "hubspot", label: "HubSpot", namespace: "hubspot" },
+  { id: "salesforce", label: "Salesforce", namespace: "salesforce" },
+  { id: "zoho", label: "Zoho CRM", namespace: "zoho" },
+  { id: "other", label: "Outro sistema", namespace: "other-system" },
+] as const;
 export type CrmImportAttempt = {
   file: File; worksheet: string; mapping: CrmImportMapping[]; choices: CrmImportChoice[];
   sourceNamespace: string; idempotencyKey: string;
 };
 export type CrmImportDecision = Omit<CrmImportChoice, "action"> & { action: CrmImportAction | "" };
 
-const importSteps: CrmImportStep[] = ["file", "columns", "review", "confirmation"];
+const importSteps: CrmImportStep[] = ["source", "mapping", "review", "confirmation", "result"];
 const supportedEntities: CrmImportEntity[] = ["customer", "contact", "farm", "deal"];
 
 export function importStepAfter(step: CrmImportStep): CrmImportStep {
@@ -57,6 +65,24 @@ export function sampleValueForColumn(analysis: CrmImportAnalyze, columnIndex: nu
   return null;
 }
 
+export function filterImportAnalysisColumns(
+  analysis: CrmImportAnalyze,
+  mapping: CrmImportMapping[],
+  fields: Array<{ key: string; label: string }>,
+  options: { query?: string; pendingOnly?: boolean; ignoredColumns?: ReadonlySet<number> },
+) {
+  const query = options.query?.trim().toLocaleLowerCase("pt-BR") ?? "";
+  const fieldLabels = new Map(fields.map((field) => [field.key, field.label]));
+  return analysis.columns.filter((column) => {
+    const mapped = mapping.find((item) => item.columnIndex === column.index);
+    if (options.pendingOnly && (mapped?.targetKey || mapped?.externalIdentifier || options.ignoredColumns?.has(column.index))) return false;
+    if (!query) return true;
+    const targetLabel = mapped?.targetKey ? fieldLabels.get(mapped.targetKey) ?? mapped.targetKey : "";
+    const candidateLabels = column.candidates.map((candidate) => fieldLabels.get(candidate.key) ?? candidate.key).join(" ");
+    return `${column.header} ${targetLabel} ${candidateLabels}`.toLocaleLowerCase("pt-BR").includes(query);
+  });
+}
+
 export function reviewReadinessMessage(validCount: number, pendingCount: number): string | null {
   return validCount > 0 && pendingCount > 0
     ? "Os dados estão válidos, mas ainda falta escolher o que fazer com cada registro pronto."
@@ -93,11 +119,54 @@ export function localizedImportIssue(issue: CrmImportPreview["issues"][number] |
   return { location, message: message || "Não foi possível validar este dado.", guidance: column ? "Revise o destino ou ignore a coluna." : "Corrija o valor nesta linha e gere uma nova prévia." };
 }
 
-export function applyBulkImportChoice(preview: CrmImportPreview, choices: CrmImportDecision[], entity: CrmImportEntity, action: Exclude<CrmImportAction, "LINK_EXISTING">): CrmImportDecision[] {
+/** Associate row issues by the structured API row number, never by localized text. */
+export function importIssuesForRow(preview: CrmImportPreview, rowNumber: number) {
+  return preview.issues.filter((issue) => issue.row === rowNumber).map(localizedImportIssue);
+}
+
+export function filterImportPreviewRecords(preview: CrmImportPreview, options: {
+  filter: CrmImportReviewFilter;
+  query?: string;
+  decisions?: CrmImportDecision[];
+  samples?: CrmImportAnalyze["samples"];
+}): CrmImportPreview["records"] {
+  const query = options.query?.trim().toLocaleLowerCase("pt-BR") ?? "";
+  return preview.records.filter((record) => {
+    const rowIssues = preview.issues.filter((issue) => issue.row === record.rowNumber);
+    const decisionSet = (options.decisions ?? []).filter((decision) => decision.rowNumber === record.rowNumber);
+    const matchesFilter = options.filter === "all"
+      || (options.filter === "ready" && record.status === "VALID" && !rowIssues.some((issue) => issue.severity === "ERROR") && !decisionSet.some((decision) => decision.action === "SKIP"))
+      || (options.filter === "error" && (record.status === "INVALID" || rowIssues.some((issue) => issue.severity === "ERROR")))
+      || (options.filter === "duplicates" && (record.unresolvedReferences.length > 0 || rowIssues.some((issue) => /DUPLICATE|CONFLICT|REFERENCE/i.test(issue.code))))
+      || (options.filter === "warnings" && rowIssues.some((issue) => issue.severity === "WARNING"))
+      || (options.filter === "ignored" && decisionSet.length > 0 && decisionSet.every((decision) => decision.action === "SKIP"));
+    if (!matchesFilter) return false;
+    if (!query) return true;
+    const sample = options.samples?.find((item) => item.rowNumber === record.rowNumber);
+    const searchable = [
+      String(record.rowNumber),
+      ...(sample?.values.map((value) => value === null ? "" : String(value)) ?? []),
+      ...rowIssues.flatMap((issue) => [issue.header ?? "", issue.message, issue.target ?? ""]),
+      ...record.unresolvedReferences.flatMap((reference) => [reference.target, reference.targetEntity, reference.resolution]),
+      ...record.relationships.flatMap((relationship) => [relationship.relation, relationship.sourceEntity, relationship.targetEntity, relationship.resolution]),
+    ].join(" ").toLocaleLowerCase("pt-BR");
+    return searchable.includes(query);
+  });
+}
+
+export function applyBulkImportChoice(preview: CrmImportPreview, choices: CrmImportDecision[], entity: CrmImportEntity, action: Exclude<CrmImportAction, "LINK_EXISTING">, selectedRows?: number[]): CrmImportDecision[] {
   const eligibleRows = new Set(eligibleImportReviewRows(preview));
-  return choices.map((choice) => choice.entity === entity && eligibleRows.has(choice.rowNumber)
+  const selected = selectedRows ? new Set(selectedRows) : null;
+  return choices.map((choice) => choice.entity === entity && eligibleRows.has(choice.rowNumber) && (!selected || selected.has(choice.rowNumber))
     ? { rowNumber: choice.rowNumber, entity, action }
     : choice);
+}
+
+export function pageImportPreviewRecords<T>(records: T[], page: number, pageSize = 50): { records: T[]; page: number; pageCount: number; total: number } {
+  const safeSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 50;
+  const pageCount = Math.max(1, Math.ceil(records.length / safeSize));
+  const safePage = Math.min(Math.max(Number.isSafeInteger(page) ? page : 0, 0), pageCount - 1);
+  return { records: records.slice(safePage * safeSize, (safePage + 1) * safeSize), page: safePage, pageCount, total: records.length };
 }
 
 export function eligibleImportReviewRows(preview: CrmImportPreview): number[] {
@@ -117,13 +186,13 @@ export function importReviewSummary(preview: CrmImportPreview, choices: CrmImpor
   };
 }
 
-export function validateCrmImportFile(file: File, maxFileBytes = CRM_IMPORT_EXECUTION_LIMITS.maxFileBytes): string | null {
+export function validateCrmImportFile(file: File, maxFileBytes?: number): string | null {
   const extension = file.name.toLowerCase().split(".").pop();
   if (extension !== "csv" && extension !== "xlsx") return "Selecione um arquivo CSV ou XLSX.";
   if (file.size === 0) return "O arquivo está vazio.";
-  const limit = Math.min(maxFileBytes, CRM_IMPORT_EXECUTION_LIMITS.maxFileBytes);
-  const limitLabel = limit === CRM_IMPORT_EXECUTION_LIMITS.maxFileBytes ? "1 MiB" : limit < 1024 ? `${limit} bytes` : `${Math.floor(limit / 1024)} KiB`;
-  if (file.size > limit) return `O arquivo excede o limite de ${limitLabel} para execução.`;
+  const limit = Number.isSafeInteger(maxFileBytes) && maxFileBytes >= 0 ? maxFileBytes : null;
+  const limitLabel = limit === null ? "" : limit % (1024 * 1024) === 0 ? `${limit / (1024 * 1024)} MiB` : limit % 1024 === 0 ? `${limit / 1024} KiB` : `${limit} bytes`;
+  if (limit !== null && file.size > limit) return `O arquivo excede o limite de ${limitLabel} para análise.`;
   return null;
 }
 
@@ -164,13 +233,14 @@ export function updateImportChoice(choices: CrmImportDecision[], rowNumber: numb
     : choice);
 }
 
-export function validateImportExecution(preview: CrmImportPreview, mapping: CrmImportMapping[], choices: CrmImportDecision[], worksheet: string, sourceNamespace: string, maxRows: number = CRM_IMPORT_EXECUTION_LIMITS.maxRows) {
+export function validateImportExecution(preview: CrmImportPreview, mapping: CrmImportMapping[], choices: CrmImportDecision[], worksheet: string, sourceNamespace: string, maxRows: number, fileSizeBytes?: number, maxFileBytes?: number) {
   const issues: string[] = [];
   if (!worksheet.trim()) issues.push("Selecione a aba da planilha.");
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(sourceNamespace)) issues.push("Informe uma origem usando letras, números, ponto, hífen, sublinhado ou dois-pontos.");
   if (preview.records.length === 0) issues.push("A prévia não contém linhas para executar.");
-  const rowLimit = Math.min(maxRows, CRM_IMPORT_EXECUTION_LIMITS.maxRows);
+  const rowLimit = Math.max(0, Math.floor(maxRows));
   if (preview.records.length > rowLimit) issues.push(`A execução aceita no máximo ${rowLimit} ${rowLimit === 1 ? "linha" : "linhas"} de dados.`);
+  if (Number.isFinite(fileSizeBytes) && Number.isFinite(maxFileBytes) && fileSizeBytes! > maxFileBytes!) issues.push("O arquivo excede o tamanho máximo permitido para execução. Use um arquivo menor para importar.");
   if (preview.records.length && importEntities(mapping).length === 0) issues.push("Mapeie ao menos um campo de cliente, contato, fazenda ou negócio além do ID externo.");
   if (mapping.length > 512) issues.push("O mapeamento excede o limite de 512 associações.");
   if (preview.mappingIssues.length) issues.push("Corrija os problemas de mapeamento antes de executar.");
@@ -227,7 +297,7 @@ export function importFailureMessage(stage: CrmImportRequestStage, error: unknow
   } else if (value.status === 409) {
     message = "A organização ou os dados mudaram. Confira a seleção e tente novamente.";
   } else if (value.status === 413) {
-    message = "O arquivo excede o limite de execução de 1 MiB.";
+    message = "O arquivo excede o limite permitido para esta importação.";
   } else if (value.status === 422 && stage === "execute") {
     message = typeof (error as { message?: unknown })?.message === "string"
       ? (error as { message: string }).message
@@ -252,5 +322,5 @@ export function importFailureMessage(stage: CrmImportRequestStage, error: unknow
 }
 
 export function importResultSummary(result: CrmImportExecution) {
-  return `Criados: ${result.counts.created} · Vinculados: ${result.counts.reused} · Ignorados: ${result.counts.skipped}${result.replayed ? " · resultado recuperado por repetição" : ""}`;
+  return `Criados: ${result.counts.created} · Registros reutilizados: ${result.counts.reused} · Ignorados: ${result.counts.skipped}${result.replayed ? " · resultado recuperado por repetição" : ""}`;
 }
