@@ -16,7 +16,7 @@ import { formatCrmBrlCompact } from "../../dashboard/crm/money";
 import { formatFullName, formatShortName, getInitials } from "../../dashboard/user-name";
 
 type Row = Record<string, unknown>;
-const money = (value: unknown) => typeof value === "string" && value ? formatCrmBrlCompact(value) || "—" : "—";
+const money = (value: unknown) => typeof value === "string" || typeof value === "number" ? formatCrmBrlCompact(value) || "—" : "—";
 const priorityColors = { high: "#e11d48", medium: "#f59e0b", low: "#0ea5e9" };
 const priorityNames = { high: "Alta", medium: "Média", low: "Baixa" };
 

@@ -50,10 +50,11 @@ test("List, Gantt, and executive panel render real record fields without invente
   const item = record();
   const team = [{ membershipId: "m1", name: "Ana Consultora" }] as never;
   const list = renderToStaticMarkup(React.createElement(CRMServerListView, { records: [item], stages: [item.stage], team, membershipId: "m1", isOwner: false, busy: false, onOpen: () => {}, onEdit: () => {}, onMove: () => {}, onShare: () => {}, onWhatsApp: () => {} }));
-  for (const field of ["Safra real", "Produtor real", "Fazenda Norte", "Dourados", "Ana Consultora", "Soja", "55%", "R$ 100.000,1250"]) assert.match(list, new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  for (const field of ["Safra real", "Produtor real", "Fazenda Norte", "Dourados", "Ana Consultora", "Soja", "55%", "R$ 100.000,13"]) assert.match(list, new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   const gantt = renderToStaticMarkup(React.createElement(CRMServerGanttView, { records: [item], onOpen: () => {} }));
   assert.match(gantt, /Da criação à previsão de fechamento/);
   assert.match(gantt, /Criado em 2026-11-03/);
+  assert.match(gantt, /R\$ 100\.000,13/u);
   const panel = renderToStaticMarkup(React.createElement(CRMExecutivePanel, { metrics: { open: { count: 1, estimatedAmount: "100000.1250", averageEstimatedAmount: "100000.1250" }, closedInPeriod: { wonCount: 0, contractedRevenue: "0" } }, stages: [{ stageId: "s1", stageName: "Proposta", count: 1, estimatedAmount: "100000.1250" }], people: [], records: [item], team, loading: false, period: { from: "2026-11-01", to: "2026-12-01" }, onPeriod: () => {} }));
   assert.match(panel, /Painel executivo de métricas agro/);
   assert.match(panel, /Todos os Negócios/);

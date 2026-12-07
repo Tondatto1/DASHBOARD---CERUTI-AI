@@ -16,9 +16,18 @@ export function formatCrmBrl(value: string | null): string {
   return `R$ ${BigInt(whole!).toLocaleString("pt-BR")},${(fraction ?? "00").padEnd(2, "0")}`;
 }
 
-/** Display-only two-decimal BRL rounding; the API decimal string remains untouched. */
-export function formatCrmBrlCompact(value: string | null): string {
-  if (!value || !/^(?:0|[1-9]\d{0,14})(?:\.\d{1,4})?$/u.test(value)) return "";
+/** Display-only two-decimal BRL formatting; API precision remains untouched. */
+export function formatCrmBrlCompact(value: string | number | null | undefined): string {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0 || value >= 1_000_000_000_000_000) return "";
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value).replace(/[\u00a0\u202f]/gu, " ");
+  }
+  if (value == null || value === "" || !/^(?:0|[1-9]\d{0,14})(?:\.\d{1,4})?$/u.test(value)) return "";
   const [wholeRaw, fractionRaw = ""] = value.split(".");
   let cents = BigInt((fractionRaw + "00").slice(0, 2));
   let whole = BigInt(wholeRaw!);

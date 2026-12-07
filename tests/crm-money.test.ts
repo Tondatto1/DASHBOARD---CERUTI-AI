@@ -29,6 +29,19 @@ test("Kanban compact BRL display rounds exactly without mutating API precision",
   assert.equal(formatCrmBrl("95000.0000"), "R$ 95.000,0000");
 });
 
+test("CRM monetary presentation always shows two BRL decimals for precise strings and numbers", () => {
+  assert.equal(formatCrmBrlCompact("1500.0000"), "R$ 1.500,00");
+  assert.equal(formatCrmBrlCompact("1500.5000"), "R$ 1.500,50");
+  assert.equal(formatCrmBrlCompact("1234567.8900"), "R$ 1.234.567,89");
+  assert.equal(formatCrmBrlCompact(1500), "R$ 1.500,00");
+  assert.equal(formatCrmBrlCompact(1500.5), "R$ 1.500,50");
+  assert.equal(formatCrmBrlCompact(0), "R$ 0,00");
+  assert.equal(formatCrmBrlCompact(null), "");
+  assert.equal(formatCrmBrlCompact(undefined), "");
+  assert.equal(formatCrmBrlCompact(Number.NaN), "");
+  assert.equal(formatCrmBrlCompact("valor inválido"), "");
+});
+
 test("cent-based CRM mask formats each keystroke without losing decimal strings", () => {
   for (const [digits, expected] of [["1", "R$ 0,01"], ["10", "R$ 0,10"], ["100", "R$ 1,00"], ["1000", "R$ 10,00"], ["100000", "R$ 1.000,00"], ["10000000", "R$ 100.000,00"]]) {
     assert.equal(maskCrmBrlInput(digits, digits.length).value, expected);

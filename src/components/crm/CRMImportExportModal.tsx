@@ -26,6 +26,7 @@ import {
 import { CRMDeal, CRMColumn, CRMTag } from "../../types";
 import type { createCrmImportClient, CrmImportExecution } from "../../dashboard/crm/imports";
 import { CRMServerImportWizard } from "./CRMServerImportWizard";
+import { formatCrmBrlCompact } from "../../dashboard/crm/money";
 import {
   CRMFieldKey,
   CRM_FIELDS,
@@ -538,7 +539,7 @@ const LegacyCRMImportExportModal: React.FC<LegacyModalProps> = ({
                             Volume Total
                           </span>
                           <span className="text-xl font-black text-[#00a83e] mt-0.5 block truncate">
-                            R$ {importedTotalValue.toLocaleString("pt-BR")}
+                            {formatCrmBrlCompact(importedTotalValue)}
                           </span>
                         </div>
 
@@ -842,7 +843,7 @@ const LegacyCRMImportExportModal: React.FC<LegacyModalProps> = ({
                                   </span>
                                 </td>
                                 <td className="py-2 px-3 font-mono font-bold text-slate-800">
-                                  R$ {deal.value.toLocaleString("pt-BR")}
+                                  {formatCrmBrlCompact(deal.value)}
                                 </td>
                                 <td className="py-2 px-3 text-slate-600">{deal.salespersonName}</td>
                                 <td className="py-2 px-3">
@@ -959,7 +960,7 @@ const LegacyCRMImportExportModal: React.FC<LegacyModalProps> = ({
                     Volume em Pipeline
                   </span>
                   <span className="text-2xl font-black text-[#00a83e] mt-1 block truncate">
-                    R$ {exportTotalValue.toLocaleString("pt-BR")}
+                    {formatCrmBrlCompact(exportTotalValue)}
                   </span>
                   <span className="text-[11px] text-slate-500">
                     soma financeira dos leads filtrados
@@ -971,7 +972,7 @@ const LegacyCRMImportExportModal: React.FC<LegacyModalProps> = ({
                     Ticket Médio
                   </span>
                   <span className="text-2xl font-black text-slate-900 mt-1 block truncate">
-                    R$ {Math.round(exportTicketAverage).toLocaleString("pt-BR")}
+                    {formatCrmBrlCompact(exportTicketAverage)}
                   </span>
                   <span className="text-[11px] text-slate-500">por oportunidade</span>
                 </div>

@@ -51,6 +51,16 @@ test("historical closed deal keeps its customer name and marks an archived custo
   assert.match(markup, /Arquivado/u);
 });
 
+test("won deal detail presents the commercial amount with two decimals and keeps null as not informed", () => {
+  const won = lifecycleMarkup({ record: { deal: { id: "d1", title: "Safra ganha", outcome: "WON", estimatedAmount: "1500.00", actualAmount: "1500.0000", ownerMembershipId: "m1", archivedAt: null }, stage: { id: "s1", name: "Ganho" }, tags: [] } });
+  assert.match(won, /<dd class="mt-1 text-sm font-semibold text-slate-800">R\$ 1\.500,00<\/dd>/u);
+  assert.doesNotMatch(won, /1\.500,0000/u);
+
+  const missing = lifecycleMarkup({ record: { deal: { id: "d1", title: "Safra ganha", outcome: "WON", estimatedAmount: "1500.00", actualAmount: null, ownerMembershipId: "m1", archivedAt: null }, stage: { id: "s1", name: "Ganho" }, tags: [] } });
+  assert.match(missing, /Valor comercial final<\/dt><dd class="mt-1 text-sm font-semibold text-slate-800">Não informado/u);
+  assert.doesNotMatch(missing, /Valor comercial final<\/dt><dd[^>]*>R\$ 0,00/u);
+});
+
 test("lost-deal reopening follows the API OWNER policy and rejects archived and won deals", () => {
   const lost = { outcome: "LOST" as const, archivedAt: null };
   assert.equal(canReopenLostDeal(lost, true), true);
