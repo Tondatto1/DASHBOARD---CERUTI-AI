@@ -53,6 +53,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   const previewRequest = useRef(0);
   const executeLock = useRef(false);
   const selectedRowRef = useRef(selectedRow);
+  const pendingRowFocusRef = useRef<number | null>(null);
   const rowCloseRef = useRef<HTMLButtonElement>(null);
   selectedRowRef.current = selectedRow;
   const handleClose = () => {
@@ -84,7 +85,15 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
     const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])") ?? []);
     focusable()[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); if (selectedRowRef.current !== null) closeRowDetails(); else closeRef.current(); return; }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        const rowNumber = selectedRowRef.current;
+        if (rowNumber !== null) {
+          pendingRowFocusRef.current = rowNumber;
+          setSelectedRow(null);
+        } else closeRef.current();
+        return;
+      }
       if (event.key !== "Tab") return;
       const items = focusable();
       if (!items.length) { event.preventDefault(); return; }
@@ -95,12 +104,22 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
     return () => { document.removeEventListener("keydown", onKeyDown); if (opener?.isConnected) opener.focus(); };
   }, []);
 
-  useEffect(() => { if (selectedRow !== null) rowCloseRef.current?.focus(); }, [selectedRow]);
+  useEffect(() => {
+    if (selectedRow !== null) {
+      rowCloseRef.current?.focus();
+      return;
+    }
+    const rowNumber = pendingRowFocusRef.current;
+    if (rowNumber !== null) {
+      pendingRowFocusRef.current = null;
+      document.getElementById(`row-details-${rowNumber}`)?.focus();
+    }
+  }, [selectedRow]);
 
   const closeRowDetails = () => {
     const rowNumber = selectedRow;
+    pendingRowFocusRef.current = rowNumber;
     setSelectedRow(null);
-    if (rowNumber !== null) requestAnimationFrame(() => document.getElementById(`row-details-${rowNumber}`)?.focus());
   };
 
   const invalidatePreview = () => {
@@ -267,7 +286,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
           <button type="button" onClick={handleClose} aria-label="Fechar importação" className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"><X size={18} /></button>
         </div>
         <ol aria-label="Etapas da importação" className="mt-4 grid grid-cols-5 gap-2">
-          {stepOrder.map((name, index) => <li key={name} className="min-w-0"><div aria-current={step === name ? "step" : undefined} className={`flex items-center gap-2 border-t-2 pt-2 text-xs font-semibold ${step === name ? "border-[#00a83e] text-emerald-800" : index < currentStepIndex ? "border-emerald-200 text-slate-700" : "border-slate-200 text-slate-400"}`}><span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${index < currentStepIndex ? "bg-emerald-100 text-emerald-800" : step === name ? "bg-[#00a83e] text-white" : "bg-slate-100"}`}>{index < currentStepIndex ? <Check size={12} /> : index + 1}</span><span className="truncate">{stepName[name]}</span></div></li>)}
+          {stepOrder.map((name, index) => <li key={name} className="min-w-0"><div aria-current={step === name ? "step" : undefined} className={`flex items-center gap-2 border-t-2 pt-2 text-xs font-semibold ${step === name ? "border-[#00a83e] text-emerald-800" : index < currentStepIndex ? "border-emerald-200 text-slate-700" : "border-slate-200 text-slate-400"}`}><span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${index < currentStepIndex ? "bg-emerald-100 text-emerald-800" : step === name ? "bg-[#00a83e] text-white" : "bg-slate-100"}`}>{index < currentStepIndex ? <Check size={12} /> : index + 1}</span><span className="sr-only sm:not-sr-only sm:truncate">{stepName[name]}</span></div></li>)}
         </ol>
       </header>
 
