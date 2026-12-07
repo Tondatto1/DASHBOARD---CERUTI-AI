@@ -1057,13 +1057,14 @@ type CRMServerImportExportModalProps = {
   isOpen: boolean;
   onClose: () => void;
   client: ReturnType<typeof createCrmImportClient>;
+  organizationName?: string;
   onImportSuccess: (result: CrmImportExecution) => void;
 };
 
 export function CRMImportExportModal(props: CRMLegacyImportExportModalProps | CRMServerImportExportModalProps) {
   if (!props.isOpen) return null;
   if ("mode" in props) {
-    return <CRMServerImportWizard client={props.client} onClose={props.onClose} onSuccess={props.onImportSuccess} />;
+    return <CRMServerImportWizard client={props.client} organizationName={props.organizationName} onClose={props.onClose} onSuccess={props.onImportSuccess} />;
   }
   return <LegacyCRMImportExportModal {...props} />;
 }
