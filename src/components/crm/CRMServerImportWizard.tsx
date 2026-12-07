@@ -18,16 +18,6 @@ const reviewFilters: Array<{ id: CrmImportReviewFilter; label: string }> = [
 ];
 const entityOf = (key: string) => entities.find((entity) => key.startsWith(`${entity}.`));
 
-function mergeAnalysisMapping(suggestions: CrmImportMapping[], current: CrmImportMapping[], allowedFields: CrmImportField[], primaryEntity: CrmImportEntity) {
-  const allowed = new Set(crmImportFieldsForContext(allowedFields, primaryEntity).map((field) => field.key));
-  return suggestions.map((suggestion) => {
-    const previous = current.find((item) => item.columnIndex === suggestion.columnIndex);
-    if (previous?.externalIdentifier) return { ...previous, targetKey: null, externalIdentifierEntity: primaryEntity };
-    if (previous?.targetKey && allowed.has(previous.targetKey)) return previous;
-    return suggestion;
-  });
-}
-
 export function CRMServerImportWizard({ client, organizationName, onClose, onSuccess }: Props) {
   const [schema, setSchema] = useState<Awaited<ReturnType<ImportClient["getSchema"]>> | null>(null);
   const [schemaError, setSchemaError] = useState("");
@@ -38,6 +28,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   const [primaryEntity, setPrimaryEntity] = useState<CrmImportEntity>("customer");
   const [step, setStep] = useState<CrmImportStep>("source");
   const [mapping, setMapping] = useState<CrmImportMapping[]>([]);
+  const [ignoredColumns, setIgnoredColumns] = useState<Set<number>>(() => new Set());
   const [preview, setPreview] = useState<CrmImportPreview | null>(null);
   const [decisions, setDecisions] = useState<CrmImportDecision[]>([]);
   const [sourceNamespace, setSourceNamespace] = useState("dashboard-file");
@@ -75,11 +66,13 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   const relationshipFields = useMemo(() => schema ? relationshipImportFieldsForContext(schema.fields, primaryEntity) : [], [schema, primaryEntity]);
   const mappingFields = useMemo(() => [...contextualFields, ...relationshipFields], [contextualFields, relationshipFields]);
   const mappedEntities = useMemo(() => importEntities(mapping), [mapping]);
+  const analysisRows = schema?.limits.maxRows ?? null;
+  const analysisBytes = schema?.limits.maxFileBytes ?? null;
   const executionRows = schema?.executionLimits.maxRows ?? null;
   const executionBytes = schema?.executionLimits.maxFileBytes ?? null;
-  const fileLimitLabel = executionBytes === null ? "Consultando limite" : executionBytes >= 1024 * 1024 ? `${(executionBytes / (1024 * 1024)).toLocaleString("pt-BR")} MiB` : executionBytes >= 1024 ? `${(executionBytes / 1024).toLocaleString("pt-BR")} KiB` : `${executionBytes} bytes`;
+  const formatBytes = (bytes: number | null) => bytes === null ? "Consultando limite" : bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toLocaleString("pt-BR")} MiB` : bytes >= 1024 ? `${(bytes / 1024).toLocaleString("pt-BR")} KiB` : `${bytes} bytes`;
   const reviewSummary = preview ? importReviewSummary(preview, decisions) : null;
-  const executionBlockers = preview ? validateImportExecution(preview, mapping, decisions, worksheet, sourceNamespace, executionRows ?? 0) : [];
+  const executionBlockers = preview ? validateImportExecution(preview, mapping, decisions, worksheet, sourceNamespace, executionRows ?? 0, file?.size, executionBytes ?? undefined) : [];
   const filteredRecords = preview ? filterImportPreviewRecords(preview, { filter: reviewFilter, query: reviewQuery, decisions, samples: analysis?.samples }) : [];
   const pageData = pageImportPreviewRecords(filteredRecords, reviewPage, 50);
   const visibleRecords = pageData.records;
@@ -110,6 +103,16 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
     if (rowNumber !== null) requestAnimationFrame(() => document.getElementById(`row-details-${rowNumber}`)?.focus());
   };
 
+  const invalidatePreview = () => {
+    previewRequest.current += 1;
+    setBusy(false);
+    setPreview(null);
+    setDecisions([]);
+    setPendingAttempt(null);
+    setConfirmed(false);
+    setSelectedRows(new Set());
+  };
+
   useEffect(() => {
     let active = true;
     void client.getSchema().then((next) => {
@@ -125,11 +128,12 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   }, [client]);
 
   const analyzeFile = async (selected: File, selectedWorksheet?: string) => {
-    const requestId = ++analysisRequest.current;
-    const validation = validateCrmImportFile(selected, executionBytes ?? undefined);
+    const validation = validateCrmImportFile(selected, analysisBytes ?? undefined);
     setFileError(validation || "");
     if (validation) return false;
-    setFile(selected); setWorksheet(selectedWorksheet || ""); setAnalysis(null);
+    const requestId = ++analysisRequest.current;
+    previewRequest.current += 1;
+    setFile(selected); setWorksheet(selectedWorksheet || ""); setAnalysis(null); setIgnoredColumns(new Set());
     if (!selectedWorksheet) setAvailableWorksheets([]);
     setBusy(true); setError(""); setPreview(null); setDecisions([]); setMapping([]); setSelectedRow(null); setSelectedRows(new Set()); setReviewPage(0); setReviewFilter("all"); setReviewQuery(""); setPendingAttempt(null); setResult(null); setConfirmed(false); setStep("source");
     try {
@@ -150,7 +154,8 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
         return false;
       }
       setAnalysis(next); setWorksheet(next.selectedWorksheet);
-      setMapping((current) => mergeAnalysisMapping(contextualImportMapping(next, schema?.fields ?? [], primaryEntity), current, schema?.fields ?? [], primaryEntity));
+      // Column indexes are file-local. Never carry user decisions by index into a new file or worksheet.
+      setMapping(contextualImportMapping(next, schema?.fields ?? [], primaryEntity));
       return true;
     } catch (cause) {
       if (requestId !== analysisRequest.current) return false;
@@ -160,22 +165,30 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   };
 
   const chooseWorksheet = (name: string) => {
-    if (!file || !name) { setWorksheet(""); setAnalysis(null); setPreview(null); setStep("source"); return; }
+    if (!file || !name) { analysisRequest.current += 1; setBusy(false); setWorksheet(""); setAnalysis(null); setMapping([]); setIgnoredColumns(new Set()); setPreview(null); setDecisions([]); setPendingAttempt(null); setConfirmed(false); setStep("source"); return; }
     setWorksheet(name); void analyzeFile(file, name);
   };
 
-  const updateMapping = (columnIndex: number, targetKey: string | null) => {
+  const updateMapping = (columnIndex: number, targetKey: string | null, ignoreExplicitly = false) => {
+    invalidatePreview();
     setMapping((current) => current.map((item) => item.columnIndex === columnIndex ? { columnIndex, targetKey } : item));
-    setPreview(null); setDecisions([]); setPendingAttempt(null); setConfirmed(false);
+    setIgnoredColumns((current) => { const next = new Set(current); if (ignoreExplicitly) next.add(columnIndex); else next.delete(columnIndex); return next; });
+  };
+
+  const applyTrustedSuggestions = () => {
+    const suggestions = contextualImportMapping(analysis!, schema?.fields ?? [], primaryEntity);
+    invalidatePreview();
+    setMapping(suggestions);
+    setIgnoredColumns((current) => { const next = new Set(current); for (const item of suggestions) if (item.targetKey) next.delete(item.columnIndex); return next; });
   };
 
   const selectPrimaryEntity = (entity: CrmImportEntity) => {
+    invalidatePreview();
     setPrimaryEntity(entity);
     if (analysis) {
       const suggestions = contextualImportMapping(analysis, schema?.fields ?? [], entity);
-      setMapping((current) => mergeAnalysisMapping(suggestions, current, schema?.fields ?? [], entity));
+      setMapping(suggestions);
     }
-    setPreview(null); setDecisions([]); setPendingAttempt(null); setConfirmed(false);
   };
 
   const requestPreview = async () => {
@@ -198,7 +211,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
     if (!current) {
       if (!file || !worksheet || !preview) return;
       const readyChoices: CrmImportChoice[] = decisions.map((choice) => ({ rowNumber: choice.rowNumber, entity: choice.entity, action: choice.action as CrmImportAction }));
-      const blockers = validateImportExecution(preview, mapping, decisions, worksheet, sourceNamespace, executionRows ?? 0);
+      const blockers = validateImportExecution(preview, mapping, decisions, worksheet, sourceNamespace, executionRows ?? 0, file.size, executionBytes ?? undefined);
       if (blockers.length) { setError(blockers.join(" ")); setStep("review"); return; }
       current = createCrmImportAttempt({ file, worksheet, mapping, choices: readyChoices, sourceNamespace }, `crm-import-${crypto.randomUUID()}`);
       setPendingAttempt(current);
@@ -217,7 +230,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   const resetImport = () => {
     if (pendingAttempt && !window.confirm("A solicitação pode já ter sido gravada. Descartar a tentativa e criar outra pode duplicar registros. Deseja continuar?")) return;
     analysisRequest.current += 1; previewRequest.current += 1;
-    setPendingAttempt(null); setResult(null); setFile(null); setAnalysis(null); setAvailableWorksheets([]); setWorksheet(""); setMapping([]); setPreview(null); setDecisions([]); setConfirmed(false); setError(""); setFileError(""); setSelectedRow(null); setSelectedRows(new Set()); setReviewPage(0); setReviewFilter("all"); setReviewQuery(""); setMappingQuery(""); setSourcePreset("generic"); setSourceNamespace("dashboard-file"); setStep("source");
+    setPendingAttempt(null); setResult(null); setFile(null); setAnalysis(null); setAvailableWorksheets([]); setWorksheet(""); setMapping([]); setIgnoredColumns(new Set()); setPreview(null); setDecisions([]); setConfirmed(false); setError(""); setFileError(""); setSelectedRow(null); setSelectedRows(new Set()); setReviewPage(0); setReviewFilter("all"); setReviewQuery(""); setMappingQuery(""); setSourcePreset("generic"); setSourceNamespace("dashboard-file"); setStep("source");
     if (fileInput.current) fileInput.current.value = "";
   };
 
@@ -266,7 +279,7 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
 
         {step === "source" && <section aria-labelledby="crm-import-file-step" className="space-y-5">
           <div><h3 id="crm-import-file-step" className="text-lg font-bold text-slate-900">De onde vêm seus dados?</h3><p className="mt-1 text-sm text-slate-600">Escolha a origem do arquivo para identificar o modelo. A importação usa arquivos exportados, sem conexão direta com outros CRMs.</p></div>
-          <fieldset><legend className="mb-2 text-sm font-semibold text-slate-800">Sistema de origem</legend><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{CRM_IMPORT_SOURCE_PRESETS.map((preset) => <label key={preset.id} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${sourcePreset === preset.id ? "border-emerald-600 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-600" : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"}`}><input type="radio" name="crm-import-source" className="accent-emerald-600" checked={sourcePreset === preset.id} onChange={() => { setSourcePreset(preset.id); setSourceNamespace(preset.namespace); setPreview(null); setDecisions([]); setSelectedRows(new Set()); setConfirmed(false); }} /><span>{preset.label}</span></label>)}</div></fieldset>
+          <fieldset><legend className="mb-2 text-sm font-semibold text-slate-800">Sistema de origem</legend><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{CRM_IMPORT_SOURCE_PRESETS.map((preset) => <label key={preset.id} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${sourcePreset === preset.id ? "border-emerald-600 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-600" : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"}`}><input type="radio" name="crm-import-source" className="accent-emerald-600" checked={sourcePreset === preset.id} onChange={() => { invalidatePreview(); setSourcePreset(preset.id); setSourceNamespace(preset.namespace); }} /><span>{preset.label}</span></label>)}</div></fieldset>
           <div className="flex flex-wrap items-end justify-between gap-2"><div><h4 className="text-sm font-semibold text-slate-800">Arquivo de origem</h4><p className="mt-1 text-sm text-slate-600">Selecione uma planilha CSV ou XLSX para analisar as colunas antes de importar.</p></div></div>
           {!file && <label onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const dropped = event.dataTransfer.files[0]; if (dropped) void analyzeFile(dropped); }} className="flex min-h-48 cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-emerald-200 bg-emerald-50/40 p-6 text-center hover:border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500">
             <Upload size={26} className="text-emerald-700" /><span className="font-bold text-slate-800">Escolher arquivo CSV ou XLSX</span><span className="text-xs text-slate-500">O arquivo será enviado para análise e prévia no servidor.</span>
@@ -276,37 +289,40 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
             {(availableWorksheets.length > 1 || (availableWorksheets.length === 1 && !worksheet)) && <label className="mt-4 block space-y-1.5 text-sm font-semibold text-slate-700">Aba da planilha<select className={fieldClass} value={worksheet} disabled={busy || Boolean(pendingAttempt)} onChange={(event) => chooseWorksheet(event.target.value)}><option value="">Selecione uma aba</option>{availableWorksheets.map((name) => <option key={name} value={name}>{name}</option>)}</select><span className="block text-xs font-normal text-slate-500">Escolha a aba com os dados que deseja importar. Abas de instruções, como LEIA-ME, não são selecionadas automaticamente.</span></label>}
             {analysis && availableWorksheets.length === 1 && <p className="mt-3 text-sm text-slate-600">Aba selecionada: <span className="font-semibold">{worksheet || availableWorksheets[0]}</span></p>}
           </div>}
-          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Limite de linhas</p><p className="mt-1 text-sm font-bold text-slate-800">{executionRows === null ? "Consultando limite" : `Até ${executionRows} linhas`}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Tamanho máximo</p><p className="mt-1 text-sm font-bold text-slate-800">{fileLimitLabel}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Linhas no arquivo</p><p className="mt-1 text-sm font-bold text-slate-800">{preview ? `${preview.records.length} na prévia` : "Contadas na prévia"}</p></div></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Limite para análise</p><p className="mt-1 text-sm font-bold text-slate-800">{analysisRows === null ? "Consultando limite" : `Até ${analysisRows} linhas`}</p><p className="mt-1 text-xs text-slate-500">Arquivo até {formatBytes(analysisBytes)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Limite para execução</p><p className="mt-1 text-sm font-bold text-slate-800">{executionRows === null ? "Consultando limite" : `Até ${executionRows} linhas`}</p><p className="mt-1 text-xs text-slate-500">Arquivo até {formatBytes(executionBytes)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Linhas no arquivo</p><p className="mt-1 text-sm font-bold text-slate-800">{preview ? `${preview.records.length} na prévia` : "Contadas na prévia"}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Comportamento</p><p className="mt-1 text-sm font-bold text-slate-800">Analisar não importa</p><p className="mt-1 text-xs text-slate-500">A execução tem limites próprios.</p></div></div>
         </section>}
 
         {step === "mapping" && analysis && file && <section aria-labelledby="crm-import-columns-step" className="space-y-5">
           <div><h3 id="crm-import-columns-step" className="text-lg font-bold text-slate-900">Escolha o tipo e confira as colunas</h3><p className="mt-1 text-sm text-slate-600">As sugestões são filtradas pelo tipo escolhido. Você pode ajustar ou ignorar qualquer coluna.</p></div>
-          <div className="flex flex-wrap items-end justify-between gap-3"><label className="block min-w-64 flex-1 space-y-1.5 text-sm font-semibold text-slate-700">Buscar coluna ou campo de destino<input className={fieldClass} value={mappingQuery} onChange={(event) => setMappingQuery(event.target.value)} placeholder="Nome, telefone, etapa ou campo" /></label><div className="flex flex-wrap items-center gap-2"><button type="button" aria-pressed={pendingMappingsOnly} onClick={() => setPendingMappingsOnly((value) => !value)} className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${pendingMappingsOnly ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-200 text-slate-700"}`}>{pendingMappingsOnly ? "Mostrando pendentes" : "Ver pendentes"}</button><button type="button" onClick={() => setMapping((current) => mergeAnalysisMapping(contextualImportMapping(analysis, schema?.fields ?? [], primaryEntity), current, schema?.fields ?? [], primaryEntity))} disabled={Boolean(pendingAttempt)} className="min-h-10 rounded-lg border border-emerald-200 px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Aplicar sugestões confiáveis</button><p className="text-sm text-slate-600">{mapping.filter((item) => item.targetKey || item.externalIdentifier).length} de {analysis.columns.length} colunas mapeadas</p></div></div>
+          <div className="flex flex-wrap items-end justify-between gap-3"><label className="block min-w-64 flex-1 space-y-1.5 text-sm font-semibold text-slate-700">Buscar coluna ou campo de destino<input className={fieldClass} value={mappingQuery} onChange={(event) => setMappingQuery(event.target.value)} placeholder="Nome, telefone, etapa ou campo" /></label><div className="flex flex-wrap items-center gap-2"><button type="button" aria-pressed={pendingMappingsOnly} onClick={() => setPendingMappingsOnly((value) => !value)} className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${pendingMappingsOnly ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-200 text-slate-700"}`}>{pendingMappingsOnly ? "Mostrando pendentes" : "Ver pendentes"}</button><button type="button" onClick={applyTrustedSuggestions} disabled={Boolean(pendingAttempt)} className="min-h-10 rounded-lg border border-emerald-200 px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Aplicar sugestões confiáveis</button><p className="text-sm text-slate-600">{mapping.filter((item) => item.targetKey || item.externalIdentifier).length + ignoredColumns.size} de {analysis.columns.length} revisadas · {mapping.filter((item) => item.targetKey || item.externalIdentifier).length} mapeadas · {ignoredColumns.size} ignoradas</p></div></div>
           <label className="block max-w-xl space-y-1.5 text-sm font-semibold text-slate-700">O que você está importando?<select className={fieldClass} value={primaryEntity} disabled={Boolean(pendingAttempt)} onChange={(event) => selectPrimaryEntity(event.target.value as CrmImportEntity)}>{availableEntities.map((entity) => <option key={entity} value={entity}>{entityName[entity]}</option>)}</select></label>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-sm text-emerald-950">Se incluir dados relacionados, como fazendas ou negócios de um cliente, mapeie também o vínculo correspondente na mesma linha ou use uma referência existente. A importação não cria relações entre linhas.</div>
           <div className="overflow-hidden rounded-xl border border-slate-200">
             <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-3 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 sm:grid"><span>Coluna da planilha</span><span>Campo no Ceruti</span></div>
-            <div className="divide-y divide-slate-100">{filterImportAnalysisColumns(analysis, mapping, schema?.fields ?? [], { query: mappingQuery, pendingOnly: pendingMappingsOnly }).map((column) => {
+            <div className="divide-y divide-slate-100">{filterImportAnalysisColumns(analysis, mapping, schema?.fields ?? [], { query: mappingQuery, pendingOnly: pendingMappingsOnly, ignoredColumns }).map((column) => {
               const current = mapping.find((item) => item.columnIndex === column.index);
               const suggested = column.state === "SUGGESTED" && current?.targetKey === column.candidates[0]?.key;
               const example = sampleValueForColumn(analysis, column.index);
               const selectedCommercialField = mappingFields.some((field) => field.key === current?.targetKey);
+              const ignored = ignoredColumns.has(column.index);
               return <div key={column.index} className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:items-center sm:px-4">
-                <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-800">{column.header || `Coluna ${column.index + 1}`}</p>{example !== null && <p className="mt-1 truncate text-xs text-slate-500" title={example}>Exemplo: {example}</p>}<p className="mt-1 text-xs font-medium text-emerald-700">{suggested ? "Sugestão automática" : column.state === "REVIEW_REQUIRED" ? "Confira o campo sugerido" : "Escolha um destino ou ignore"}</p></div>
-                <div className="space-y-1"><select aria-label={`Destino da coluna ${column.header || column.index + 1}`} className={fieldClass} value={selectedCommercialField ? current?.targetKey ?? "" : ""} disabled={Boolean(pendingAttempt)} onChange={(event) => updateMapping(column.index, event.target.value || null)}>
-                  <option value="">Ignorar esta coluna</option>
+                <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-800">{column.header || `Coluna ${column.index + 1}`}</p>{example !== null && <p className="mt-1 truncate text-xs text-slate-500" title={example}>Exemplo: {example}</p>}<p className={`mt-1 text-xs font-medium ${ignored ? "text-slate-500" : suggested || current?.externalIdentifier ? "text-emerald-700" : column.state === "REVIEW_REQUIRED" ? "text-amber-700" : "text-slate-500"}`}>{ignored ? "Ignorada por escolha" : current?.externalIdentifier ? "Identificador externo configurado" : selectedCommercialField ? suggested ? "Sugestão confiável do servidor" : "Mapeamento revisado" : column.state === "REVIEW_REQUIRED" ? "Revisão necessária" : "Pendente de destino"}</p></div>
+                <div className="space-y-1"><select aria-label={`Destino da coluna ${column.header || column.index + 1}`} className={fieldClass} value={ignored ? "__ignore__" : current?.externalIdentifier ? "__external__" : selectedCommercialField ? current?.targetKey ?? "" : ""} disabled={Boolean(pendingAttempt)} onChange={(event) => { const next = event.target.value; updateMapping(column.index, next && next !== "__ignore__" && next !== "__external__" ? next : null, next === "__ignore__"); }}>
+                  <option value="">Pendente — escolha um destino</option>
+                  <option value="__ignore__">Ignorar explicitamente esta coluna</option>
+                  {current?.externalIdentifier && <option value="__external__" disabled>Identificador externo configurado</option>}
                   {contextualFields.length > 0 && <optgroup label={`Campos de ${entityName[primaryEntity]}`}>{contextualFields.map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}</optgroup>}
                   {entities.filter((entity) => relationshipFields.some((field) => field.entity === entity)).map((entity) => <optgroup key={entity} label={`Relacionamentos · ${entityName[entity]}`}>{relationshipFields.filter((field) => field.entity === entity).map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}</optgroup>)}
                 </select>{contextualFields.some((field) => field.requiredFor.length > 0) && <p className="text-[11px] text-slate-500">Alguns campos são necessários para determinadas ações.</p>}</div>
               </div>;
             })}</div>
           </div>
-          {supportsExternalIdentifier(schema?.fields ?? [], primaryEntity) && <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-800">Configurações avançadas de identificação</summary><p className="mt-2 text-sm text-slate-600">Se sua planilha veio de outro CRM, você pode selecionar uma coluna com um identificador único. Isso ajuda a reconhecer registros em futuras importações.</p><label className="mt-3 block max-w-xl space-y-1.5 text-sm font-medium text-slate-700">Coluna com identificador único<select className={fieldClass} value={mapping.find((item) => item.externalIdentifier)?.columnIndex ?? ""} disabled={Boolean(pendingAttempt)} onChange={(event) => { const selected = event.target.value; setMapping((current) => selectExternalIdentifierColumn(current, selected === "" ? null : Number(selected), primaryEntity)); setPreview(null); setDecisions([]); setConfirmed(false); }}><option value="">Não usar identificador externo</option>{analysis.columns.map((column) => <option key={column.index} value={column.index}>{column.header || `Coluna ${column.index + 1}`}</option>)}</select></label>{mapping.some((item) => item.externalIdentifier) && <label className="mt-3 block max-w-xl space-y-1.5 text-sm font-medium text-slate-700">De qual sistema vieram esses identificadores?<input className={fieldClass} value={sourceNamespace} maxLength={120} disabled={Boolean(pendingAttempt)} onChange={(event) => { setSourceNamespace(event.target.value); setConfirmed(false); }} /></label>}</details>}
+          {supportsExternalIdentifier(schema?.fields ?? [], primaryEntity) && <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-800">Configurações avançadas de identificação</summary><p className="mt-2 text-sm text-slate-600">Se sua planilha veio de outro CRM, você pode selecionar uma coluna com um identificador único. Isso ajuda a reconhecer registros em futuras importações.</p><label className="mt-3 block max-w-xl space-y-1.5 text-sm font-medium text-slate-700">Coluna com identificador único<select className={fieldClass} value={mapping.find((item) => item.externalIdentifier)?.columnIndex ?? ""} disabled={Boolean(pendingAttempt)} onChange={(event) => { const selected = event.target.value; invalidatePreview(); setMapping((current) => selectExternalIdentifierColumn(current, selected === "" ? null : Number(selected), primaryEntity)); setIgnoredColumns((current) => { const next = new Set(current); const selectedIndex = selected === "" ? null : Number(selected); if (selectedIndex !== null) next.delete(selectedIndex); return next; }); }}><option value="">Não usar identificador externo</option>{analysis.columns.map((column) => <option key={column.index} value={column.index}>{column.header || `Coluna ${column.index + 1}`}</option>)}</select></label>{mapping.some((item) => item.externalIdentifier) && <label className="mt-3 block max-w-xl space-y-1.5 text-sm font-medium text-slate-700">De qual sistema vieram esses identificadores?<input className={fieldClass} value={sourceNamespace} maxLength={120} disabled={Boolean(pendingAttempt)} onChange={(event) => { invalidatePreview(); setSourceNamespace(event.target.value); }} /></label>}</details>}
         </section>}
 
         {step === "review" && preview && <section aria-labelledby="crm-import-review-step" className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 id="crm-import-review-step" className="text-xl font-bold text-slate-900">Revise seus dados</h3><p className="mt-1 text-sm text-slate-600">{file?.name} · {worksheet} · {organizationName || "organização selecionada"}</p></div><button type="button" onClick={() => { setStep("mapping"); setPreview(null); setConfirmed(false); }} disabled={Boolean(pendingAttempt)} className="min-h-9 rounded-lg px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Ajustar mapeamento</button></div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><SummaryCard label="Linhas analisadas" value={preview.records.length} /><SummaryCard label="Prontas" value={preview.counts.valid} /><SummaryCard label="Com erro" value={preview.counts.invalid} tone="rose" /><SummaryCard label="Decisões pendentes" value={reviewSummary?.pending ?? 0} /></div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7"><SummaryCard label="Linhas analisadas" value={preview.records.length} /><SummaryCard label="Válidas" value={preview.counts.valid} /><SummaryCard label="Inválidas" value={preview.counts.invalid} tone="rose" /><SummaryCard label="Exigem revisão" value={preview.counts.reviewRequired} tone={preview.counts.reviewRequired ? "amber" : undefined} /><SummaryCard label="Decisões pendentes" value={reviewSummary?.pending ?? 0} /><SummaryCard label="Criar" value={reviewSummary?.create ?? 0} /><SummaryCard label="Reutilizar / ignorar" value={`${reviewSummary?.link ?? 0} / ${reviewSummary?.skip ?? 0}`} /></div>
           {reviewReadinessMessage(preview.counts.valid, reviewSummary?.pending ?? 0) && <p role="status" className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">{reviewReadinessMessage(preview.counts.valid, reviewSummary?.pending ?? 0)}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3"><div role="tablist" aria-label="Filtrar registros" className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">{reviewFilters.map((filter, index) => <button key={filter.id} id={`crm-import-filter-${filter.id}`} type="button" role="tab" aria-controls="crm-import-review-panel" aria-selected={reviewFilter === filter.id} tabIndex={reviewFilter === filter.id ? 0 : -1} onKeyDown={(event) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); const buttons = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']") ?? []); const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length; buttons[nextIndex]?.focus(); buttons[nextIndex]?.click(); }} onClick={() => { setReviewFilter(filter.id); setReviewPage(0); setSelectedRows(new Set()); }} className={`min-h-9 shrink-0 rounded-lg px-3 text-sm font-semibold ${reviewFilter === filter.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{filter.label}</button>)}</div><label className="relative min-w-56 flex-1 sm:max-w-sm"><span className="sr-only">Buscar dados da prévia</span><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className={`${fieldClass} pl-9`} type="search" value={reviewQuery} onChange={(event) => { setReviewQuery(event.target.value); setReviewPage(0); setSelectedRows(new Set()); }} placeholder="Buscar linhas e dados disponíveis" /></label></div>
           <p className="text-sm text-slate-500">A API fornece amostras limitadas. Valores não incluídos na prévia serão revalidados pelo servidor ao confirmar.</p>
@@ -333,8 +349,8 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
           {!pendingAttempt && !result && <label className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700"><input type="checkbox" className="mt-1 accent-emerald-600" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span>Confirmo que desejo gravar estes dados na organização selecionada. O servidor validará novamente arquivo, organização e permissões.</span></label>}
         </section>}
         {step === "result" && result && <section aria-labelledby="crm-import-result-step" className="mx-auto max-w-3xl space-y-5">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 shrink-0 text-emerald-700" size={24} /><div><h3 id="crm-import-result-step" className="text-xl font-bold text-emerald-950">Importação concluída</h3><p className="mt-1 text-sm text-emerald-900">O servidor confirmou o resultado para {organizationName || "a organização selecionada"}.</p><p className="mt-3 text-base font-semibold text-emerald-950">{importResultSummary(result)}</p></div></div></div>
-          <div className="overflow-hidden rounded-xl border border-slate-200"><div className="grid grid-cols-3 bg-slate-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500"><span>Resultado</span><span className="text-right">Registros</span><span className="text-right">Situação</span></div><div className="divide-y divide-slate-100">{result.outcomes.map((outcome, index) => <div key={`${outcome.rowNumber}:${outcome.entity}:${index}`} className="grid grid-cols-3 items-center px-4 py-3 text-sm"><span>Linha {outcome.rowNumber} · {entityName[outcome.entity]}</span><span className="text-right font-semibold tabular-nums">1</span><span className="text-right font-medium">{outcome.status === "CREATED" ? "Criado" : outcome.status === "REUSED" ? "Vinculado" : "Ignorado"}</span></div>)}</div></div>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 shrink-0 text-emerald-700" size={24} /><div><h3 id="crm-import-result-step" className="text-xl font-bold text-emerald-950">Importação concluída</h3><p className="mt-1 text-sm text-emerald-900">O servidor confirmou o resultado para {organizationName || "a organização selecionada"}.</p><p className="mt-3 text-base font-semibold text-emerald-950">{importResultSummary(result)}</p><p className="mt-1 text-sm text-emerald-900">Registros reutilizados são associados sem atualização dos campos já existentes.</p></div></div></div>
+          <div className="overflow-hidden rounded-xl border border-slate-200"><div className="grid grid-cols-3 bg-slate-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500"><span>Resultado</span><span className="text-right">Registros</span><span className="text-right">Situação</span></div><div className="divide-y divide-slate-100">{result.outcomes.map((outcome, index) => <div key={`${outcome.rowNumber}:${outcome.entity}:${index}`} className="grid grid-cols-3 items-center px-4 py-3 text-sm"><span>Linha {outcome.rowNumber} · {entityName[outcome.entity]}</span><span className="text-right font-semibold tabular-nums">1</span><span className="text-right font-medium">{outcome.status === "CREATED" ? "Criado" : outcome.status === "REUSED" ? "Reutilizado" : "Ignorado"}</span></div>)}</div></div>
           {result.replayed && <p role="status" className="text-sm text-slate-600">Este é o resultado recuperado da mesma tentativa.</p>}
         </section>}
       </div>
@@ -349,6 +365,8 @@ export function CRMServerImportWizard({ client, organizationName, onClose, onSuc
   </div>;
 }
 
-function SummaryCard({ label, value, tone = "slate" }: { label: string; value: string | number; tone?: "slate" | "rose" }) {
-  return <div className={`min-w-0 rounded-lg px-3 py-2 ${tone === "rose" ? "bg-rose-50" : "bg-slate-50"}`}><p className={`text-[11px] font-semibold ${tone === "rose" ? "text-rose-700" : "text-slate-500"}`}>{label}</p><p className={`mt-0.5 truncate text-sm font-bold ${tone === "rose" ? "text-rose-800" : "text-slate-800"}`}>{value}</p></div>;
+function SummaryCard({ label, value, tone = "slate" }: { label: string; value: string | number; tone?: "slate" | "rose" | "amber" }) {
+  const tones = { slate: "bg-slate-50 text-slate-500 text-slate-800", rose: "bg-rose-50 text-rose-700 text-rose-800", amber: "bg-amber-50 text-amber-700 text-amber-900" };
+  const [background, labelColor, valueColor] = tones[tone].split(" ");
+  return <div className={`min-w-0 rounded-lg px-3 py-2 ${background}`}><p className={`text-[11px] font-semibold ${labelColor}`}>{label}</p><p className={`mt-0.5 truncate text-sm font-bold ${valueColor}`}>{value}</p></div>;
 }

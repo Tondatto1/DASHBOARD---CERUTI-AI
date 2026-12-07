@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 const modalSource = readFileSync(new URL('../src/components/DashboardModal.tsx', import.meta.url), 'utf8');
 const teamSource = readFileSync(new URL('../src/components/TeamAccessPanel.tsx', import.meta.url), 'utf8');
+const teamLayoutSource = readFileSync(new URL('../src/components/team/TeamSharedLayout.tsx', import.meta.url), 'utf8');
 
 test('team dialogs share a body portal that covers the full app and provides modal keyboard/focus behavior', () => {
   assert.match(modalSource, /createPortal\([\s\S]*document\.body/u);
@@ -32,10 +33,10 @@ test('team edit dialogs keep their real mutations and visual inputs', () => {
 });
 
 test('team table presents real fields with restrained hover and technical contact typography', () => {
-  assert.match(teamSource, /Clock3/);
-  assert.match(teamSource, /lastUsedLabel/);
+  assert.match(teamLayoutSource, /Clock3/);
+  assert.match(teamLayoutSource, /lastUsedLabel/);
   assert.match(teamSource, /break-words[\s\S]*?\[overflow-wrap:anywhere\]/);
   assert.match(teamSource, /font-mono text-sm/);
-  assert.match(teamSource, /hover:bg-slate-50\/80/);
+  assert.match(teamLayoutSource, /hover:bg-slate-50\/80/);
   assert.doesNotMatch(teamSource, /hover:scale/u);
 });

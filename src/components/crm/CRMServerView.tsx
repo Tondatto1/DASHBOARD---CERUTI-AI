@@ -19,6 +19,7 @@ import { CRMExecutivePanel } from "./CRMExecutivePanel";
 import { CRMPortal } from "./CRMPortal";
 import { CRMTagManager } from "./CRMTagManager";
 import { CRMColorPicker, CRM_COLOR_PALETTE } from "./CRMColorPicker";
+import { escapeCsvCell } from "../../utils/crmImportExport";
 import { buildCrmDealWhatsAppLink, crmDealLink } from "../../dashboard/crm/share";
 import { resolveCrmDealModalMode, type CrmDealModalMode } from "../../dashboard/crm/deal-modal-mode";
 import { mergeCrmDealPatch } from "../../dashboard/crm/deal-save";
@@ -782,7 +783,7 @@ export function CRMServerView({ accessToken, session }: Props) {
         rows.push(...page.items.filter((record) => (!customerFilter || record.deal.customerId === customerFilter) && matchesDealSearch(record, search, teamByMembership.get(record.deal.ownerMembershipId)?.name ?? ""))); cursor = page.nextCursor ?? undefined;
         if (cursor) { if (seenCursors.has(cursor)) throw new Error("A paginação da exportação se repetiu. Tente novamente."); seenCursors.add(cursor); }
       } while (cursor);
-      const csv = ["Oportunidade;Cliente;Fazenda;Etapa;Valor estimado (BRL);Responsável;Prioridade;Previsão de fechamento", ...rows.map((record) => [record.deal.title, record.customer?.displayName ?? "", record.farm?.name ?? "", record.stage.name, record.deal.estimatedAmount ?? "", teamByMembership.get(record.deal.ownerMembershipId)?.name ?? "", record.deal.priority, record.deal.expectedCloseOn ?? ""].map((value) => `"${String(value).replaceAll('"', '""')}"`).join(";"))].join("\r\n");
+      const csv = ["Oportunidade;Cliente;Fazenda;Etapa;Valor estimado (BRL);Responsável;Prioridade;Previsão de fechamento", ...rows.map((record) => [record.deal.title, record.customer?.displayName ?? "", record.farm?.name ?? "", record.stage.name, record.deal.estimatedAmount ?? "", teamByMembership.get(record.deal.ownerMembershipId)?.name ?? "", record.deal.priority, record.deal.expectedCloseOn ?? ""].map((value) => escapeCsvCell(value, ";")).join(";"))].join("\r\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
       const anchor = document.createElement("a"); anchor.href = url; anchor.download = "crm-oportunidades.csv"; anchor.click(); URL.revokeObjectURL(url);
       setNotice(`${rows.length} oportunidades exportadas.`);

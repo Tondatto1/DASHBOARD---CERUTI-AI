@@ -17,11 +17,11 @@ const preview: CrmImportPreview = {
   issues: [], mappingIssues: [], authorization: { executionStatus: "REQUIRES_REAUTHORIZATION" }, limits: {} as never,
 };
 
-test("upload applies limits supplied by the server instead of a frontend file-size constant", () => {
+test("analysis applies its server file limit while execution keeps its separate backend limit", () => {
   assert.equal(validateCrmImportFile(new File(["a,b\n1,2"], "data.csv"), 2 * 1024 * 1024), null);
   assert.match(validateCrmImportFile(new File(["x"], "data.json")) || "", /CSV ou XLSX/);
   assert.match(validateCrmImportFile(new File([], "empty.csv")) || "", /vazio/);
-  assert.match(validateCrmImportFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.xlsx"), 2 * 1024 * 1024) || "", /2 MiB/);
+  assert.match(validateCrmImportFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.xlsx"), 2 * 1024 * 1024) || "", /2 MiB.*análise/);
   assert.equal(validateCrmImportFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.xlsx")), null);
 });
 
@@ -30,8 +30,8 @@ test("mapping keeps only confident suggestions and derives explicit decisions pe
   assert.deepEqual(mapping, [{ columnIndex: 0, targetKey: "customer.displayName" }, { columnIndex: 1, targetKey: null }]);
   assert.deepEqual(importEntities([{ columnIndex: 0, targetKey: "customer.displayName" }, { columnIndex: 1, targetKey: "contact.email" }]), ["customer", "contact"]);
   const choices = choicesForPreview(preview, mapping);
-  assert.deepEqual(choices, [{ rowNumber: 2, entity: "customer", action: "CREATE" }]);
-  assert.deepEqual(validateImportExecution(preview, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file", 25), []);
+  assert.deepEqual(choices, [{ rowNumber: 2, entity: "customer", action: "" }]);
+  assert.ok(validateImportExecution(preview, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file", 25).some((issue) => issue.includes("Escolha uma ação")));
   assert.deepEqual(updateImportChoice(choices, 2, "customer", "LINK_EXISTING", " cust-1 "), [{ rowNumber: 2, entity: "customer", action: "LINK_EXISTING", targetRecordId: "cust-1" }]);
 });
 
@@ -88,6 +88,7 @@ test("mapping search covers source columns, selected targets and trusted API sug
   assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { query: "cliente" }).map((column) => column.index), [0]);
   assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { query: "e-mail" }).map((column) => column.index), [1]);
   assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { pendingOnly: true }).map((column) => column.index), [1]);
+  assert.deepEqual(filterImportAnalysisColumns(analysis, mapped, fields, { pendingOnly: true, ignoredColumns: new Set([1]) }), []);
 });
 
 test("review localizes API statuses and bulk choices expand only over eligible rows", () => {
@@ -170,7 +171,7 @@ test("review pagination is stable for empty and oversized pages and bulk actions
   assert.equal(pageImportPreviewRecords([], 0).pageCount, 1);
   const review: CrmImportPreview = { ...preview, records: records.slice(0, 3) };
   const decisions = choicesForPreview(review, [{ columnIndex: 0, targetKey: "customer.displayName" }]);
-  assert.deepEqual(applyBulkImportChoice(review, decisions, "customer", "SKIP", [3]).map((item) => item.action), ["CREATE", "SKIP", "CREATE"]);
+  assert.deepEqual(applyBulkImportChoice(review, decisions, "customer", "SKIP", [3]).map((item) => item.action), ["", "SKIP", ""]);
 });
 
 test("analysis and preview failures allow safe retries and show only a request ID", () => {
@@ -247,6 +248,13 @@ test("a lower limit returned by schema is enforced by the client", () => {
   const oneRowLimit = { ...preview, records: [preview.records[0]!, { ...preview.records[0]!, rowNumber: 3 }] };
   const choices = oneRowLimit.records.map((record) => ({ rowNumber: record.rowNumber, entity: "customer" as const, action: "CREATE" as const }));
   assert.ok(validateImportExecution(oneRowLimit, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file", 1).some((issue) => issue.includes("no máximo 1 linha")));
+});
+
+test("execution enforces the server execution byte limit independently of the analysis allowance", () => {
+  const fileSize = 2 * 1024 * 1024;
+  const choices = [{ rowNumber: 2, entity: "customer" as const, action: "CREATE" as const }];
+  const blockers = validateImportExecution(preview, [{ columnIndex: 0, targetKey: "customer.displayName" }], choices, "CSV", "source-file", 25, fileSize, 1024 * 1024);
+  assert.ok(blockers.some((issue) => issue.includes("tamanho máximo") && issue.includes("execução")));
 });
 
 test("future relationships are allowed only when their same-row target is not skipped", () => {

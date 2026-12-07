@@ -23,7 +23,7 @@ Abra `http://localhost:3000` e autentique-se pelo fluxo normal do Dashboard. A c
 
 ## Homologar com dados sintéticos
 
-Use uma organização de staging autorizada e um CSV/XLSX de teste sem dados reais de clientes. Os limites de linhas e bytes são carregados de `schema.executionLimits`; a interface não mantém um limite de tamanho/linhas próprio. Confira mapeamento e prévia, revise as amostras e os problemas estruturados por número da linha, e confirme para executar. Registros `VALID` recebem `CREATE` como decisão proposta pela prévia; linhas ambíguas ou inválidas continuam sujeitas às decisões e validações do servidor. O frontend reenvia arquivo, aba, mapeamento, decisões, origem, `confirmed=true` e `Idempotency-Key`; retries de resultado incerto repetem exatamente a mesma tentativa.
+Use uma organização de staging autorizada e um CSV/XLSX sintético, sem dados reais de clientes. Os limites de linhas e bytes de análise são lidos de `schema.limits`; os limites de execução são lidos separadamente de `schema.executionLimits`. A análise pode aceitar um arquivo que a execução não aceita. A interface mostra os dois limites e bloqueia a execução fora do teto informado pelo servidor. Confira mapeamento e prévia, revise as amostras e os problemas associados ao `row` estruturado da API, escolha explicitamente uma ação para cada registro elegível e confirme. O V1 não propõe `CREATE` automaticamente. O frontend reenvia arquivo, aba, mapeamento, decisões, origem, `confirmed=true` e `Idempotency-Key`; retries de resultado incerto repetem exatamente a mesma tentativa.
 
 ## Limites do contrato atual
 
@@ -31,6 +31,12 @@ O fluxo ativo é server-side e utiliza somente os quatro endpoints acima. A pré
 
 As opções Pipedrive, HubSpot, Salesforce e Zoho identificam arquivos exportados e predefinem o namespace de origem. Não estabelecem conexão direta com esses produtos. A etapa de resultado é baseada exclusivamente na resposta síncrona de `/execute`; não representa um job persistente.
 
-O modal legado de importação local ainda existe dentro do componente antigo `CRMView`, que não está montado pela navegação atual. A toolbar CRM ativa abre `CRMServerView` e passa explicitamente `mode="server"`. Não habilite o caminho legado como callsite operacional.
+O componente legado ainda contém implementação de importação local, inclusive substituição integral da base, mas o wrapper público do modal o mantém em modo somente exportação. A navegação atual monta `CRMServerView`, que passa explicitamente `mode="server"`. Assim, nenhum callsite operacional do Dashboard oferece o caminho local ou destrutivo. A exportação permanece disponível e neutraliza prefixos de fórmula de planilha sem modificar os valores armazenados no CRM.
+
+Resultados `REUSED` significam que um registro existente foi reutilizado; os campos existentes não foram atualizados. A interface usa “Registros reutilizados” para não sugerir atualização.
 
 O endpoint `/openapi` não faz parte do fluxo da interface. A homologação depende da estabilidade dos quatro endpoints de importação e de acesso autenticado a staging. O backend reanalisa o arquivo e revalida sessão, organização e permissões no execute; a prévia nunca é usada como autorização de escrita.
+
+## Dependências de V2
+
+O contrato atual não oferece sessões persistentes, revisão paginada/editável, valores normalizados para todas as linhas, correção com revalidação, busca de candidatos de duplicidade, execução parcial, jobs assíncronos, progresso consultável, retomada após fechar o fluxo, histórico de importações ou relatórios. A interface V1 não simula essas capacidades nem usa dados sintéticos em produção. Integrá-las exige endpoints e schemas oficiais da evolução de backend.
