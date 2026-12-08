@@ -898,7 +898,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
           )}
         </AnimatePresence>
 
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8 flex flex-col relative z-10">
+        <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain flex flex-col relative z-10 ${visibleTab === 'crm' ? 'p-3.5 sm:p-5 lg:p-5 space-y-4 sm:space-y-4 lg:space-y-4' : 'p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8'}`}>
           {restrictedMode ? (
             <RestrictedDashboardContent
               accessToken={accessToken}
@@ -1445,10 +1445,6 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
             </CommercialFeatureGate>
           )}
 
-          {/* Versão (1.0.0) no centro inferior do dashboard */}
-          <footer className="mt-auto shrink-0 pt-6 pb-2 text-center text-xs font-medium text-slate-400 select-none">
-            Versão (1.0.0)
-          </footer>
         </div>
       </main>
 
