@@ -621,7 +621,6 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
           })}
         </div>}
       </section>
-      <p className="px-1 text-xs text-slate-500">Agendas compartilhadas em modo de leitura. A sincronização respeita os limites do provedor.</p>
       {disconnectTarget && <CalendarDisconnectDialog connection={disconnectTarget} busy={disconnectBusy} error={disconnectError} onClose={closeDisconnectDialog} onConfirm={() => void disconnect()} />}
     </section>
   );
