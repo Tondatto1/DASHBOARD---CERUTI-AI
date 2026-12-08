@@ -8,6 +8,7 @@ import { Login } from "./components/Login";
 import { OrganizationSelector } from "./components/OrganizationSelector";
 import { DashboardEmailConfirmation } from "./components/DashboardEmailConfirmation";
 import { MagicLinkAccess } from "./components/MagicLinkAccess";
+import { FirstAccessActivation } from "./components/FirstAccessActivation";
 import { BrandLoadingScreen } from "./components/BrandLoadingScreen";
 import { showInitialBrandLoader } from "./dashboard/loading-presentation";
 import { dashboardDataCache } from "./dashboard/cache";
@@ -237,11 +238,20 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
 
   let page: ReactNode = null;
   const isMagicLinkRoute = typeof window !== "undefined" && window.location.pathname === "/acesso";
-  if (isMagicLinkRoute) {
+  const isFirstAccessRoute = typeof window !== "undefined" && window.location.pathname === "/ativar-conta";
+  const hasAccessSession = authState.status === "authenticated" || authState.status === "organization-selection";
+  if (isFirstAccessRoute) {
+    page = <FirstAccessActivation
+      initialToken={initialMagicLinkToken}
+      onAuthenticated={handleMagicLinkAuthenticated}
+      hasCurrentSession={hasAccessSession}
+      onSignOutCurrentSession={handleMagicLinkSignOut}
+    />;
+  } else if (isMagicLinkRoute) {
     page = <MagicLinkAccess
       initialToken={initialMagicLinkToken}
       onAuthenticated={handleMagicLinkAuthenticated}
-      hasCurrentSession={authState.status === "authenticated" || authState.status === "organization-selection"}
+      hasCurrentSession={hasAccessSession}
       onSignOutCurrentSession={handleMagicLinkSignOut}
     />;
   } else if (authState.status === "authenticated" && emailConfirmationToken && emailConfirmationToken !== confirmedEmailToken) {
@@ -281,7 +291,7 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
   const loaderSession = authState.status === "loading"
     ? "loading"
     : authState.status === "authenticated" ? "authenticated" : "terminal";
-  const showLoader = !isMagicLinkRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
+  const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
 
   return (
     <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>
