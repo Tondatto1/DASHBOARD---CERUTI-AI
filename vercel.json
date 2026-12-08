@@ -20,6 +20,19 @@
         }
       ],
       "destination": "https://api.ceruti.ia.br/dashboard/:path*"
+    },
+    {
+      "source": "/acesso",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/acesso",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
     }
   ]
 }

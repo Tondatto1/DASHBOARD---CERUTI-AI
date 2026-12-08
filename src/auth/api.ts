@@ -779,9 +779,29 @@ export async function login(email: string, password: string) {
   return session;
 }
 
+export async function consumeDashboardMagicLink(token: string) {
+  if (!token.trim()) throw new ApiError("Este link não está mais disponível.", 400, "MAGIC_LINK_INVALID");
+  const generation = authSessionGeneration;
+  const session = accessSession(await requestOnce<unknown>("/identity/magic-link/consume", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token }),
+  }));
+  if (generation !== authSessionGeneration) {
+    throw new ApiError("A sessão mudou durante a validação do link.", 409, "SESSION_CONTEXT_CHANGED");
+  }
+  resetAuthSessionTokens();
+  rememberAccessToken(session);
+  return session;
+}
+
 export async function refresh() {
+  const generation = authSessionGeneration;
   const previousToken = activeAccessToken;
   const session = accessSession(await requestOnce<unknown>("/identity/refresh", { method: "POST" }));
+  if (generation !== authSessionGeneration) {
+    throw new ApiError("A sessão mudou durante a renovação.", 401, "SESSION_CONTEXT_CHANGED");
+  }
   rememberAccessToken(session, previousToken);
   return session;
 }

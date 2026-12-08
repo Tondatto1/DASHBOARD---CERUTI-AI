@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
-import { getCurrentAccessToken, getDashboardSession, login, logout, refresh, registerAuthSessionLifecycleHandlers, type DashboardOrganizationOption, type DashboardSession } from "./auth/api";
+import { getCurrentAccessToken, getDashboardSession, login, logout, refresh, registerAuthSessionLifecycleHandlers, type AccessSession, type DashboardOrganizationOption, type DashboardSession } from "./auth/api";
 import { clearSelectedOrganizationId, loginErrorMessage, readSelectedOrganizationId, rememberSelectedOrganizationId, resolveInitialSession, resolveSessionError, resolveSessionResponse, type InitialSessionResolution, type SessionStorageLike } from "./auth/session";
 import { Dashboard } from "./components/Dashboard";
 import { DashboardToaster } from "./components/DashboardToast";
 import { Login } from "./components/Login";
 import { OrganizationSelector } from "./components/OrganizationSelector";
 import { DashboardEmailConfirmation } from "./components/DashboardEmailConfirmation";
+import { MagicLinkAccess } from "./components/MagicLinkAccess";
 import { BrandLoadingScreen } from "./components/BrandLoadingScreen";
 import { showInitialBrandLoader } from "./dashboard/loading-presentation";
 import { dashboardDataCache } from "./dashboard/cache";
@@ -67,13 +68,14 @@ async function loadDashboardSession(accessToken: string) {
   return getDashboardSession(accessToken, selectedOrganizationId);
 }
 
-export default function App() {
+export default function App({ initialMagicLinkToken = null }: { initialMagicLinkToken?: string | null } = {}) {
   const [authState, setAuthState] = useState<AuthState>({ status: "loading" });
   const authStateRef = useRef(authState);
   authStateRef.current = authState;
   const [initialDashboardPending, setInitialDashboardPending] = useState(false);
   const [confirmedEmailToken, setConfirmedEmailToken] = useState<string | null>(null);
   const restorePromiseRef = useRef<Promise<InitialSessionResolution> | null>(null);
+  const authContextGenerationRef = useRef(0);
   const markInitialDashboardReady = useCallback(() => setInitialDashboardPending(false), []);
   const refreshSelectedDashboardSession = useCallback(async () => {
     const current = authStateRef.current;
@@ -102,17 +104,18 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    const generation = authContextGenerationRef.current;
 
     restorePromiseRef.current ??= resolveInitialSession(refresh, loadDashboardSession);
     void restorePromiseRef.current
       .then((result) => {
-        if (!cancelled) {
+        if (!cancelled && authContextGenerationRef.current === generation) {
           setInitialDashboardPending(result.kind === "authenticated");
           setAuthState(initialSessionState(result));
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && authContextGenerationRef.current === generation) {
           setInitialDashboardPending(false);
           setAuthState({ status: "error" });
         }
@@ -158,22 +161,54 @@ export default function App() {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (keepAccessRoute = false) => {
     dashboardDataCache.clear();
     setInitialDashboardPending(false);
     if (authState.status === "authenticated" || authState.status === "organization-selection") {
       if (authState.accessToken) await logout(authState.accessToken).catch(() => undefined);
     }
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("deal");
-      url.searchParams.delete("tab");
-      window.history.replaceState({}, "", url.pathname);
-    } catch {
-      // Keep the logout usable in non-browser test environments.
+    if (!keepAccessRoute) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("deal");
+        url.searchParams.delete("tab");
+        window.history.replaceState({}, "", url.pathname);
+      } catch {
+        // Keep the logout usable in non-browser test environments.
+      }
     }
     clearSelectedOrganizationId(browserSessionStorage());
     setAuthState({ status: "unauthenticated" });
+  };
+
+  const handleMagicLinkAuthenticated = async (access: AccessSession) => {
+    authContextGenerationRef.current += 1;
+    dashboardDataCache.clear();
+    clearSelectedOrganizationId(browserSessionStorage());
+    setInitialDashboardPending(false);
+    try {
+      const session = await getDashboardSession(access.accessToken);
+      window.history.replaceState({}, "", "/");
+      setAuthState(sessionState(getCurrentAccessToken() ?? access.accessToken, session));
+    } catch (error) {
+      const result = resolveSessionError(error);
+      window.history.replaceState({}, "", "/");
+      if (result.kind === "organization-selection") {
+        setAuthState({ status: "organization-selection", accessToken: access.accessToken, organizations: result.organizations });
+      } else if (result.kind === "organization-selection-unavailable") {
+        setAuthState({ status: "organization-selection-unavailable" });
+      } else if (result.kind === "unauthenticated") {
+        setAuthState({ status: "unauthenticated", error: SESSION_LOAD_ERROR });
+      } else {
+        setAuthState({ status: "error" });
+      }
+      throw error;
+    }
+  };
+
+  const handleMagicLinkSignOut = async () => {
+    await handleLogout(true);
+    return true;
   };
 
   const emailConfirmationToken = typeof window === "undefined"
@@ -201,7 +236,15 @@ export default function App() {
   };
 
   let page: ReactNode = null;
-  if (authState.status === "authenticated" && emailConfirmationToken && emailConfirmationToken !== confirmedEmailToken) {
+  const isMagicLinkRoute = typeof window !== "undefined" && window.location.pathname === "/acesso";
+  if (isMagicLinkRoute) {
+    page = <MagicLinkAccess
+      initialToken={initialMagicLinkToken}
+      onAuthenticated={handleMagicLinkAuthenticated}
+      hasCurrentSession={authState.status === "authenticated" || authState.status === "organization-selection"}
+      onSignOutCurrentSession={handleMagicLinkSignOut}
+    />;
+  } else if (authState.status === "authenticated" && emailConfirmationToken && emailConfirmationToken !== confirmedEmailToken) {
     page = <DashboardEmailConfirmation accessToken={authState.accessToken} organizationId={authState.session.organization.id} token={emailConfirmationToken} onConfirmed={handleEmailConfirmed} />;
   } else if (authState.status === "authenticated") {
     page = (
@@ -238,7 +281,7 @@ export default function App() {
   const loaderSession = authState.status === "loading"
     ? "loading"
     : authState.status === "authenticated" ? "authenticated" : "terminal";
-  const showLoader = showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
+  const showLoader = !isMagicLinkRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
 
   return (
     <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>
