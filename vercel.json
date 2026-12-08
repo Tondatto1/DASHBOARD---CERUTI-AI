@@ -24,11 +24,33 @@
     {
       "source": "/acesso",
       "destination": "/index.html"
+    },
+    {
+      "source": "/ativar-conta",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ativar-conta",
+      "destination": "/index.html"
     }
   ],
   "headers": [
     {
       "source": "/acesso",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/ativar-conta",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/ativar-conta",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, max-age=0" },
         { "key": "Referrer-Policy", "value": "no-referrer" }

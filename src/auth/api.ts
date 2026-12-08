@@ -795,6 +795,23 @@ export async function consumeDashboardMagicLink(token: string) {
   return session;
 }
 
+export async function completeDashboardFirstAccess(token: string, email: string) {
+  if (!token.trim()) throw new ApiError("Este link não está mais disponível.", 400, "FIRST_ACCESS_INVALID");
+  if (!email.trim()) throw new ApiError("Informe um e-mail válido.", 400, "FIRST_ACCESS_EMAIL_INVALID");
+  const generation = authSessionGeneration;
+  const session = accessSession(await requestOnce<unknown>("/identity/first-access/complete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token, email: email.trim() }),
+  }));
+  if (generation !== authSessionGeneration) {
+    throw new ApiError("A sessão mudou durante a validação do link.", 409, "SESSION_CONTEXT_CHANGED");
+  }
+  resetAuthSessionTokens();
+  rememberAccessToken(session);
+  return session;
+}
+
 export async function refresh() {
   const generation = authSessionGeneration;
   const previousToken = activeAccessToken;

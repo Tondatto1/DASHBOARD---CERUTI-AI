@@ -1,15 +1,15 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
-import { takeMagicLinkTokenFromLocation } from './auth/magic-link-url.ts';
+import { takeDashboardAccessTokenFromLocation } from './auth/magic-link-url.ts';
 import './index.css';
 
-const initialMagicLinkToken = typeof window === 'undefined'
+const initialAccessToken = typeof window === 'undefined'
   ? null
-  : takeMagicLinkTokenFromLocation(window.location, window.history);
+  : takeDashboardAccessTokenFromLocation(window.location, window.history);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App initialMagicLinkToken={initialMagicLinkToken} />
+    <App initialMagicLinkToken={initialAccessToken} />
   </StrictMode>,
 );
