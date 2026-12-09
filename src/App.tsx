@@ -294,11 +294,11 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
   const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
 
   return (
-    <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>
+    <div className={authState.status === "authenticated" ? "relative min-h-dvh lg:h-dvh lg:overflow-hidden" : "relative min-h-screen"}>
       <div
         aria-hidden={showLoader || undefined}
         inert={showLoader || undefined}
-        className={authState.status === "authenticated" ? "h-full min-h-0" : undefined}
+        className={authState.status === "authenticated" ? "min-h-dvh lg:h-full lg:min-h-0" : undefined}
       >
         {page}
       </div>

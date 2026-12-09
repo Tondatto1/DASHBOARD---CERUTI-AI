@@ -36,8 +36,15 @@ test('mobile navigation uses the accessible drawer without a bottom bar or reser
   expectMatch(dashboard, /min-h-11 min-w-11/u, 'mobile menu control must have a 44px touch target');
 });
 
-test('server CRM Kanban owns vertical scrolling within a viewport-bounded board', () => {
-  expectMatch(crmServerView, /aria-label="Quadro de oportunidades"[\s\S]*?max-h-\[calc\(100dvh-[^\]]+\)\][\s\S]*?overflow-auto overscroll-contain/u, 'Kanban should keep vertical scrolling inside the board area');
+test('mobile CRM keeps vertical scrolling in the page and horizontal scrolling in Kanban', () => {
+  expectMatch(crmServerView, /containedKanban \? "flex min-w-0 flex-1 flex-col gap-2 overflow-visible[\s\S]*?lg:overflow-hidden"/u, 'CRM Kanban content should expand vertically on mobile');
+  expectMatch(crmServerView, /aria-label="Quadro de oportunidades"[\s\S]*?max-h-none min-h-0 min-w-0 flex-none[\s\S]*?overflow-x-auto overflow-y-visible[\s\S]*?touch-auto[\s\S]*?lg:max-h-\[calc\(100dvh-[^\]]+\)\][\s\S]*?lg:overflow-auto lg:overscroll-contain/u, 'mobile Kanban should scroll horizontally while desktop keeps a bounded board');
+});
+
+test('mobile sidebar opens without a blur-heavy backdrop or long entrance transition', () => {
+  expectMatch(dashboard, /duration: reduceMotion \? 0 : 0\.12/u, 'mobile backdrop should fade in quickly');
+  expectMatch(dashboard, /type: "tween", duration: 0\.16/u, 'mobile drawer should use a short transform transition');
+  expectNoMatch(dashboard, /fixed inset-0 cursor-default bg-slate-900\/60 backdrop-blur-xs/u, 'drawer backdrop should avoid expensive blur on mobile');
 });
 
 test('mobile shell uses the existing large breakpoint and compact Portuguese page labels', () => {

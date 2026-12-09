@@ -555,7 +555,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
   };
 
   return (
-    <div className="bg-gray-50 flex h-full min-h-0 w-full overflow-hidden text-slate-800 font-sans">
+    <div className="bg-gray-50 flex min-h-dvh w-full flex-col overflow-x-clip text-slate-800 font-sans lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <aside
         className={`${
           isSidebarCollapsed ? 'w-20' : 'w-64'
@@ -669,7 +669,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
         )}
       </aside>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-visible lg:overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-[300px] z-0 pointer-events-auto" style={{ maskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)' }}>
           <Prism
             animationType="rotate"
@@ -784,16 +784,16 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: reduceMotion ? 0 : 0.2 }}
+              transition={{ duration: reduceMotion ? 0 : 0.12, ease: "easeOut" }}
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="fixed inset-0 cursor-default bg-slate-900/60 backdrop-blur-xs"
+                className="fixed inset-0 cursor-default bg-slate-900/60"
               />
 
               <motion.div
                 initial={{ x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
-                transition={reduceMotion ? { duration: 0 } : { type: "spring", damping: 26, stiffness: 280 }}
+                transition={reduceMotion ? { duration: 0 } : { type: "tween", duration: 0.16, ease: "easeOut" }}
                 id="mobile-navigation-drawer"
                 ref={mobileDrawerRef}
                 role="dialog"
