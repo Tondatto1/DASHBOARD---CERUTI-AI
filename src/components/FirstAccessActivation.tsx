@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, Clock3, LoaderCircle, LockKeyhole, LogOut } from "lucide-react";
 import { ApiError, completeDashboardFirstAccess, type AccessSession } from "../auth/api";
+import GradientWaves from "./GradientWaves";
 
 type ActivationState = "waiting" | "submitting" | "authorized" | "unavailable" | "email-error" | "rate-limited" | "conflict" | "temporary-error";
 
@@ -110,8 +111,11 @@ export function FirstAccessActivation({
           : <AlertCircle className="h-5 w-5" />;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
-      <section aria-labelledby="first-access-title" className="w-full max-w-lg rounded-3xl bg-white p-7 shadow-xl shadow-slate-900/5 ring-1 ring-slate-200 sm:p-10">
+    <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-950 via-[#03170d] to-slate-950 px-4 py-10 text-slate-900">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+        <GradientWaves horizonColor="#022013" waveColor="#00a83e" crestColor="#d1fae5" speed={0.35} amplitude={2.5} waveScale={0.6} waveRatio={0.9} swell={35} turbulence={20} tilt={1.11} zoom={1.0} height={5.5} fogDepth={15} detail="medium" brightness={1.0} opacity={1.0} mouseInteraction={false} grain parallaxStrength={0.5} grainIntensity={0.04} />
+      </div>
+      <section aria-labelledby="first-access-title" className="relative z-10 w-full max-w-lg rounded-3xl border border-emerald-400/30 bg-white/95 p-7 shadow-2xl shadow-black/35 ring-1 ring-white/25 backdrop-blur-xl sm:p-10">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#00875a]">{icon}</div>
         <h1 id="first-access-title" className="mt-6 text-center text-2xl font-bold tracking-tight sm:text-3xl">Bem-vindo ao Ceruti!</h1>
         <p className="mx-auto mt-3 max-w-md text-center text-sm leading-6 text-slate-600 sm:text-base">Informe seu e-mail para concluir seu cadastro e acessar o Dashboard.</p>
