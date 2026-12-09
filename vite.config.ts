@@ -26,7 +26,7 @@ export default defineConfig(({mode}) => {
         '/dashboard': localApiProxy,
       },
       allowedHosts: [
-        "spectacular-surrounding-lenses-frequency.trycloudflare.com"
+        "wheat-detective-anatomy-condo.trycloudflare.com"
       ],
     },
   };
