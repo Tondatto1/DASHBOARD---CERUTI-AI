@@ -555,7 +555,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
   };
 
   return (
-    <div className="bg-gray-50 flex min-h-dvh w-full flex-col overflow-x-clip text-slate-800 font-sans lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
+    <div className="bg-gray-50 flex h-dvh min-h-0 w-full flex-col overflow-hidden text-slate-800 font-sans lg:h-full lg:flex-row">
       <aside
         className={`${
           isSidebarCollapsed ? 'w-20' : 'w-64'
@@ -669,7 +669,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
         )}
       </aside>
 
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-visible lg:overflow-hidden">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-[300px] z-0 pointer-events-auto" style={{ maskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)' }}>
           <Prism
             animationType="rotate"
@@ -898,7 +898,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
           )}
         </AnimatePresence>
 
-        <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain flex flex-col relative z-10 ${visibleTab === 'crm' ? 'p-3.5 sm:p-5 lg:p-5 space-y-4 sm:space-y-4 lg:space-y-4' : 'p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8'}`}>
+        <div className={`min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-auto touch-pan-y flex flex-col relative z-10 ${visibleTab === 'crm' ? 'p-3.5 sm:p-5 lg:p-5 space-y-4 sm:space-y-4 lg:space-y-4' : 'p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8'}`}>
           {restrictedMode ? (
             <RestrictedDashboardContent
               accessToken={accessToken}

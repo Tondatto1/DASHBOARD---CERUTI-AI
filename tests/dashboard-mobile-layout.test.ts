@@ -37,6 +37,10 @@ test('mobile navigation uses the accessible drawer without a bottom bar or reser
 });
 
 test('mobile CRM keeps vertical scrolling in the page and horizontal scrolling in Kanban', () => {
+  expectMatch(dashboard, /overflow-y-auto overscroll-y-auto touch-pan-y/u, 'the fixed mobile shell should expose one touch-first vertical scroll area');
+  expectMatch(teamAccess, /lg:max-h-\[62vh\] lg:overflow-y-auto/u, 'the team list should expand on mobile instead of trapping vertical scroll');
+  expectMatch(overview, /overflow-visible pr-1 lg:max-h-40 lg:overflow-y-auto/u, 'overview member list should expand on mobile');
+  expectMatch(overview, /overflow-visible pr-1 lg:max-h-48 lg:overflow-y-auto/u, 'overview attention list should expand on mobile');
   expectMatch(crmServerView, /containedKanban \? "flex min-w-0 flex-1 flex-col gap-2 overflow-visible[\s\S]*?lg:overflow-hidden"/u, 'CRM Kanban content should expand vertically on mobile');
   expectMatch(crmServerView, /aria-label="Quadro de oportunidades"[\s\S]*?max-h-none min-h-0 min-w-0 flex-none[\s\S]*?overflow-x-auto overflow-y-visible[\s\S]*?touch-auto[\s\S]*?lg:max-h-\[calc\(100dvh-[^\]]+\)\][\s\S]*?lg:overflow-auto lg:overscroll-contain/u, 'mobile Kanban should scroll horizontally while desktop keeps a bounded board');
 });

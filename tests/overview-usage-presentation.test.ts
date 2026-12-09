@@ -98,7 +98,7 @@ test("usage card preserves API member order and renders active ratio, avatar ove
   assert.doesNotMatch(html, /Ver lista/);
   assert.match(html, /\+2/);
   assert.match(html, /aria-label="4 avatares de colaboradores ativos e mais 2"/);
-  assert.match(html, /max-h-40 space-y-2 overflow-y-auto/);
+  assert.match(html, /space-y-2 overflow-visible pr-1 lg:max-h-40 lg:overflow-y-auto/);
   assert.match(html, /\+55 \(11\) 0000-0001/);
   assert.match(html, /8 planos gerados/);
   assert.ok(html.indexOf("Ana") < html.indexOf("Beatriz"));
