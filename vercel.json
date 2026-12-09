@@ -12,6 +12,16 @@
       "destination": "https://api.ceruti.ia.br/identity/:path*"
     },
     {
+      "source": "/identity/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dashboard-lab.ceruti.ia.br"
+        }
+      ],
+      "destination": "https://staging-api.ceruti.ia.br/identity/:path*"
+    },
+    {
       "source": "/dashboard/:path*",
       "has": [
         {
@@ -20,6 +30,16 @@
         }
       ],
       "destination": "https://api.ceruti.ia.br/dashboard/:path*"
+    },
+    {
+      "source": "/dashboard/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dashboard-lab.ceruti.ia.br"
+        }
+      ],
+      "destination": "https://staging-api.ceruti.ia.br/dashboard/:path*"
     },
     {
       "source": "/acesso",

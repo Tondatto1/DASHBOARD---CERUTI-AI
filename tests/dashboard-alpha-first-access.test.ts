@@ -103,7 +103,7 @@ test("the activation screen requires explicit submit and does not expose token i
   assert.doesNotMatch(html, /Ativando|Concluindo cadastro/u);
 });
 
-test("Vercel activation route has no-store and no-referrer, with no guessed staging host rewrite", async () => {
+test("Vercel activation route has no-store and no-referrer with host-scoped API rewrites", async () => {
   const vercel = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8")) as {
     headers?: Array<{ source?: string; headers?: Array<{ key?: string; value?: string }> }>;
     rewrites?: Array<{ source?: string; destination?: string; has?: Array<{ type?: string; value?: string }> }>;
@@ -113,5 +113,7 @@ test("Vercel activation route has no-store and no-referrer, with no guessed stag
   assert.ok(routeHeaders.some((header) => header.key?.toLowerCase() === "referrer-policy" && header.value === "no-referrer"));
   assert.ok(vercel.rewrites?.some((rewrite) => rewrite.source === "/ativar-conta" && rewrite.destination === "/index.html"));
   assert.ok(vercel.rewrites?.some((rewrite) => rewrite.source === "/identity/:path*" && rewrite.destination === "https://api.ceruti.ia.br/identity/:path*"));
-  assert.equal(vercel.rewrites?.some((rewrite) => rewrite.destination?.includes("staging-api.ceruti.ia.br")), false);
+  assert.ok(vercel.rewrites?.some((rewrite) => rewrite.source === "/identity/:path*"
+    && rewrite.destination === "https://staging-api.ceruti.ia.br/identity/:path*"
+    && rewrite.has?.some((condition) => condition.type === "host" && condition.value === "dashboard-lab.ceruti.ia.br")));
 });
