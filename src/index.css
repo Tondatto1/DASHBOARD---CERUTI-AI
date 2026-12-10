@@ -198,34 +198,12 @@
 }
 
 .crm-kanban-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgb(100 116 139 / 0.14) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .crm-kanban-scrollbar::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-.crm-kanban-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.crm-kanban-scrollbar::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background-color: rgb(100 116 139 / 0.14);
-  background-clip: content-box;
-}
-
-.crm-kanban-scrollbar:hover,
-.crm-kanban-scrollbar:focus-within {
-  scrollbar-color: rgb(71 85 105 / 0.38) transparent;
-}
-
-.crm-kanban-scrollbar:hover::-webkit-scrollbar-thumb,
-.crm-kanban-scrollbar:focus-within::-webkit-scrollbar-thumb {
-  background-color: rgb(71 85 105 / 0.38);
+  display: none;
 }
 
 @media (min-width: 1024px) {

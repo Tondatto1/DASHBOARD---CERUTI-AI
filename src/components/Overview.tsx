@@ -358,7 +358,7 @@ export function Overview({
               <span>Colaboradores com atividade</span>
               <span>{currentUsageData.count} de {currentUsageData.total}</span>
             </div>
-            <div className="max-h-40 space-y-2 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}>
+            <div className="space-y-2 overflow-visible pr-1 lg:max-h-40 lg:overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}>
               {activeMembers.length === 0 ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-5 text-center text-xs font-medium text-slate-500">
                   Nenhum colaborador com planos gerados para exibir.
@@ -428,7 +428,7 @@ export function Overview({
                 <p className="text-sm font-semibold text-emerald-800">Todos os colaboradores geraram pelo menos um plano nos últimos 7 dias.</p>
               </div>
             ) : (
-              <div className="max-h-48 space-y-2 overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#fecdd3 transparent' }}>
+              <div className="space-y-2 overflow-visible pr-1 lg:max-h-48 lg:overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#fecdd3 transparent' }}>
                 {overview.attentionRequired.members.map((member) => (
                   <div key={`${member.membershipId}-${member.assignmentId}`} className="flex items-start gap-3 rounded-xl border border-rose-100 bg-rose-50/45 px-3 py-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-[10px] font-black text-rose-700">{getInitials(member.name)}</span>

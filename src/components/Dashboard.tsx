@@ -555,7 +555,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
   };
 
   return (
-    <div className="bg-gray-50 flex h-full min-h-0 w-full overflow-hidden text-slate-800 font-sans">
+    <div className="bg-gray-50 flex h-dvh min-h-0 w-full flex-col overflow-hidden text-slate-800 font-sans lg:h-full lg:flex-row">
       <aside
         className={`${
           isSidebarCollapsed ? 'w-20' : 'w-64'
@@ -669,7 +669,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
         )}
       </aside>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-[300px] z-0 pointer-events-auto" style={{ maskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 100%)' }}>
           <Prism
             animationType="rotate"
@@ -784,16 +784,16 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: reduceMotion ? 0 : 0.2 }}
+              transition={{ duration: reduceMotion ? 0 : 0.12, ease: "easeOut" }}
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="fixed inset-0 cursor-default bg-slate-900/60 backdrop-blur-xs"
+                className="fixed inset-0 cursor-default bg-slate-900/60"
               />
 
               <motion.div
                 initial={{ x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
-                transition={reduceMotion ? { duration: 0 } : { type: "spring", damping: 26, stiffness: 280 }}
+                transition={reduceMotion ? { duration: 0 } : { type: "tween", duration: 0.16, ease: "easeOut" }}
                 id="mobile-navigation-drawer"
                 ref={mobileDrawerRef}
                 role="dialog"
@@ -898,7 +898,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
           )}
         </AnimatePresence>
 
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8 flex flex-col relative z-10">
+        <div className={`min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-auto touch-pan-y flex flex-col relative z-10 ${visibleTab === 'crm' ? 'p-3.5 sm:p-5 lg:p-5 space-y-4 sm:space-y-4 lg:space-y-4' : 'p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 lg:space-y-8'}`}>
           {restrictedMode ? (
             <RestrictedDashboardContent
               accessToken={accessToken}
@@ -1445,10 +1445,6 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
             </CommercialFeatureGate>
           )}
 
-          {/* Versão (1.0.0) no centro inferior do dashboard */}
-          <footer className="mt-auto shrink-0 pt-6 pb-2 text-center text-xs font-medium text-slate-400 select-none">
-            Versão (1.0.0)
-          </footer>
         </div>
       </main>
 

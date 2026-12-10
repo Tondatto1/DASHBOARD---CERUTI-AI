@@ -466,7 +466,7 @@ export function TeamAccessPanel({ accessToken, organizationId, actorMembershipId
           </div>
         )}
         {status === 'error' && !page.items.length && <div className="p-10 text-center text-sm text-slate-500">Não foi possível carregar a equipe.</div>}
-        {status !== 'loading' && <div className="max-h-[62vh] overflow-y-auto">
+        {status !== 'loading' && <div className="lg:max-h-[62vh] lg:overflow-y-auto">
           {page.items.length > 0 ? <TeamMembersTable
             members={page.items}
             ownMembershipId={actorMembershipId}

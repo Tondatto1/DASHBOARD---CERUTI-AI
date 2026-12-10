@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { Renderer, Program, Mesh, Triangle } from 'ogl';
-import './GradientWaves.css';
 
 export type GradientWavesDetail = 'low' | 'medium' | 'high';
 
@@ -394,7 +393,7 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
     parallaxStrength
   ]);
 
-  return <div ref={containerRef} className={`gradient-waves-container ${className}`.trim()} />;
+  return <div ref={containerRef} className={`gradient-waves-container ${className}`.trim()} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }} />;
 };
 
 export default GradientWaves;
