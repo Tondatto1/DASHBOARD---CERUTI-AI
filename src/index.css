@@ -15,6 +15,12 @@
   --layer-toast: 500;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 .team-edit-icon {
   opacity: 1;
 }
