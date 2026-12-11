@@ -12,7 +12,7 @@ const colors = ['bg-sky-100 text-sky-800', 'bg-violet-100 text-violet-800', 'bg-
 export function CalendarMemberRow({
   member, peerNames = [], index, connection, connections, currentMembershipId, expanded, events, eventLoading, eventError, period, customFrom, customTo,
   busy, syncBlocked, trackingPhase, onToggleAgenda, onConnect, onSync, onCheckSyncStatus, onAskDisconnect, onManageCalendars, selectedCalendarCount,
-  rangeLabel, rangeFrom, selectedDate, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onDateSelect, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
+  rangeLabel, rangeFrom, selectedDate, calendarViewMode, onCalendarViewModeChange, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onDateSelect, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
   retryableError,
 }: {
   member: TeamMember;
@@ -37,6 +37,8 @@ export function CalendarMemberRow({
   rangeLabel: string;
   rangeFrom?: string;
   selectedDate: string;
+  calendarViewMode: 'list' | 'calendar';
+  onCalendarViewModeChange: (mode: 'list' | 'calendar') => void;
   navigationDisabled: boolean;
   todayDisabled: boolean;
   retryableError: boolean;
@@ -104,7 +106,7 @@ export function CalendarMemberRow({
             </span>)}
           </span>
         </div>}
-        {expanded && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} rangeFrom={rangeFrom ?? customFrom} selectedDate={selectedDate} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onDateSelect={onDateSelect} onRetry={onRetryEvents} />}
+        {expanded && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} rangeFrom={rangeFrom ?? customFrom} selectedDate={selectedDate} viewMode={calendarViewMode} onViewModeChange={onCalendarViewModeChange} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onDateSelect={onDateSelect} onRetry={onRetryEvents} />}
       </div>
     </article>
   );

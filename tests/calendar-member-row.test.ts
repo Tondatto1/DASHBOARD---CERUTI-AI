@@ -24,9 +24,9 @@ function renderRow(expanded: boolean, selectedConnection: CalendarConnectionDTO 
   return renderToStaticMarkup(createElement(CalendarMemberRow, {
     member, index: 0, connection: selectedConnection, currentMembershipId, expanded, events: [], eventLoading: false,
     ...({ connections } as object),
-    eventError: null, period: 'week', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
+    eventError: null, period: 'week', rangeFrom: '2026-10-19', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
     trackingPhase: null, rangeLabel: '19–25 de outubro de 2026', navigationDisabled: false,
-    todayDisabled: false, selectedDate: '2026-10-21', retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
+    todayDisabled: false, selectedDate: '2026-10-21', calendarViewMode: 'calendar', onCalendarViewModeChange() {}, retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
     onCheckSyncStatus() {}, onAskDisconnect(_connection: CalendarConnectionDTO) {}, onPrevious() {},
     onNext() {}, onToday() {}, onDateSelect() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
   }));

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { calendarGridSegments, calendarMonthDates, calendarWeekDates, safeCalendarSourceColor } from '../src/calendar/grid.ts';
 import type { CalendarEventDTO, CalendarEventDateDTO } from '../src/calendar/types.ts';
 import { CalendarGridView } from '../src/components/calendar/CalendarGridView.tsx';
-import { CalendarMemberAgenda } from '../src/components/calendar/CalendarMemberAgenda.tsx';
+import { CalendarMemberAgenda, filterCalendarEventsBySources } from '../src/components/calendar/CalendarMemberAgenda.tsx';
 
 function event(id: string, start: CalendarEventDateDTO, end: CalendarEventDateDTO, options: Partial<CalendarEventDTO> = {}): CalendarEventDTO {
   return {
@@ -100,10 +100,21 @@ test('source colors are restricted to safe hex values and source styling remains
   assert.match(html, /color-mix\(in srgb, #00a83e 12%, white\)/u);
   const agenda = await readFile(new URL('../src/components/calendar/CalendarMemberAgenda.tsx', import.meta.url), 'utf8');
   assert.match(agenda, /aria-label="Minicalendário"/u);
-  assert.match(agenda, /onSelectDate=\{onDateSelect\}/u);
+  assert.match(agenda, /onSelectDate=\{selectMiniCalendarDate\}/u);
   assert.match(agenda, /type="checkbox" checked=\{/u);
   assert.match(agenda, /selectedSourceIds/u);
-  assert.match(agenda, /filteredEvents = selectedSourceIds\.length > 0/u, 'source filters change only the displayed event set');
+  assert.match(agenda, /filterCalendarEventsBySources\(events, selectedSourceIds\)/u, 'source filters change only the displayed event set');
+});
+
+test('agenda filters distinguish all, one, and no calendars while excluding unassigned events in partial selections', () => {
+  const events = [
+    event('source-a', timed('2026-12-07T10:00:00Z'), timed('2026-12-07T11:00:00Z'), { sourceId: 'a' }),
+    event('source-b', timed('2026-12-08T10:00:00Z'), timed('2026-12-08T11:00:00Z'), { sourceId: 'b' }),
+    event('unassigned', timed('2026-12-09T10:00:00Z'), timed('2026-12-09T11:00:00Z'), { sourceId: null, title: 'Ocupado' }),
+  ];
+  assert.deepEqual(filterCalendarEventsBySources(events, null), events, 'all mode retains events with unknown source');
+  assert.deepEqual(filterCalendarEventsBySources(events, []), [], 'none mode stays empty');
+  assert.deepEqual(filterCalendarEventsBySources(events, ['b']).map(({ id }) => id), ['source-b']);
 });
 
 test('monthly view offers the day detail action and summarizes excess events', () => {
@@ -116,22 +127,40 @@ test('monthly view offers the day detail action and summarizes excess events', (
   assert.match(html, /hidden min-w-0 md:block/u, 'desktop month grid keeps seven spacious columns');
 });
 
-test('agenda toggle is persistent and remains adjacent to period controls with list/error/empty states intact', async () => {
+test('calendar is the page-entry default and keeps the monthly grid available without events', async () => {
   const html = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, {
-    events: [], isLoading: false, error: null, retryableError: true, period: 'week', rangeFrom: '2026-12-07', selectedDate: '2026-12-09',
-    customFrom: '', customTo: '', hasConnection: true, own: true, rangeLabel: '7–13 de dezembro de 2026',
+    events: [], isLoading: false, error: null, retryableError: true, period: 'month', rangeFrom: '2026-12-01', selectedDate: '2026-12-09',
+    customFrom: '', customTo: '', hasConnection: true, own: true, rangeLabel: 'dezembro de 2026',
     navigationDisabled: false, todayDisabled: false, onPeriodChange: () => undefined, onCustomFromChange: () => undefined,
     onCustomToChange: () => undefined, onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onDateSelect: () => undefined, onRetry: () => undefined,
   }));
   assert.match(html, /aria-label="Visualização da agenda"/u);
-  assert.match(html, /aria-pressed="true"[^>]*>Lista/u);
-  assert.match(html, /Calendário/u);
-  assert.match(html, /Nenhum compromisso neste período/u);
+  assert.match(html, /aria-pressed="true"[^>]*>.*Calendário/u);
+  assert.match(html, /aria-label="Visualização mensal"/u);
+  assert.doesNotMatch(html, /Nenhum compromisso neste período|Personalizado|15 dias|>Semana</u);
+  assert.match(html, /0 compromissos/u);
   const source = await readFile(new URL('../src/components/calendar/CalendarMemberAgenda.tsx', import.meta.url), 'utf8');
-  assert.match(source, /localStorage\.getItem\(CALENDAR_VIEW_MODE_KEY\)/u);
-  assert.match(source, /localStorage\.setItem\(CALENDAR_VIEW_MODE_KEY, mode\)/u);
+  assert.match(source, /useState<CalendarViewMode>\('calendar'\)/u);
+  assert.match(source, /viewMode: controlledViewMode/u, 'the page owns the mode across expanded member rows');
+  assert.doesNotMatch(source, /localStorage\.getItem\(CALENDAR_VIEW_MODE_KEY\)/u);
+  assert.match(source, /if \(mode === 'calendar' && period !== 'month'\) onPeriodChange\('month'\)/u);
+  assert.match(source, /knownSources/u, 'source filters survive a month that has no events');
+  assert.match(source, /setSelectedSourceIds\(\[\]\)/u, 'the unchecked-all state is explicit');
+  assert.match(source, /setSelectedSourceIds\(null\)/u, 'all agendas can be restored explicitly');
+  assert.match(source, /rangeFrom !== pendingDaySelection\.previousRangeFrom/u, 'cross-month details wait for the new range');
+  assert.match(source, /setDaySelectionRequest\(\{ date: pendingDaySelection\.date, id: pendingDaySelection\.id \}\)/u);
   assert.match(source, /role="alert"/u);
-  assert.match(source, /role="status" aria-label="Carregando compromissos"/u);
+  assert.match(source, /role="status" aria-label="Carregando calendário"/u);
+});
+
+test('month distinguishes today from selection and keeps keyboard focus separate', async () => {
+  const source = await readFile(new URL('../src/components/calendar/CalendarGridView.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /ring-1 ring-inset ring-emerald-500/u, 'today does not outline the whole cell');
+  assert.match(source, /aria-current=\{date === today \? 'date' : undefined\}/u);
+  assert.match(source, /aria-pressed=\{date === selectedDate\}/u);
+  assert.match(source, /focus-visible:ring-2 focus-visible:ring-emerald-600/u);
+  assert.match(source, /onDateSelect\(date\)/u);
+  assert.match(source, /setSelectedDay\(null\)/u, 'closing the day details allows the same date to be selected again');
 });
 
 test('agenda preserves loading and error presentation while the display mode is available', () => {
@@ -142,7 +171,7 @@ test('agenda preserves loading and error presentation while the display mode is 
     onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onDateSelect: () => undefined, onRetry: () => undefined,
   };
   const loading = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, { ...props, isLoading: true, error: null }));
-  assert.match(loading, /aria-label="Carregando compromissos"/u);
+  assert.match(loading, /aria-label="Carregando calendário"/u);
   const failed = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, { ...props, isLoading: false, error: 'Falha temporária' }));
   assert.match(failed, /role="alert"/u);
   assert.match(failed, /Tentar novamente/u);

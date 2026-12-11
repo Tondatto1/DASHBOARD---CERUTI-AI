@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Repeat2, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, CheckCircle2, Clock3, Repeat2, X } from 'lucide-react';
 import type { CalendarEventDTO } from '../../calendar/types';
 import { addCalendarDays, calendarDateKey, calendarGridSegments, calendarMonthDates, calendarWeekDates, safeCalendarSourceColor } from '../../calendar/grid';
 import { DashboardModal } from '../DashboardModal';
@@ -27,7 +27,7 @@ function eventSourceColor(event: CalendarEventDTO) {
   return isPrivateEvent(event) ? null : safeCalendarSourceColor(event.sourceColor);
 }
 
-function CalendarEventDetails({ event, sourceLabel, onClose }: { event: CalendarEventDTO; sourceLabel?: string | null; onClose: () => void }) {
+export function CalendarEventDetails({ event, sourceLabel, onClose }: { event: CalendarEventDTO; sourceLabel?: string | null; onClose: () => void }) {
   const privateEvent = isPrivateEvent(event);
   const timeZone = event.start.kind === 'dateTime' ? event.start.timeZone : undefined;
   const fullDate = event.start.kind === 'date'
@@ -41,29 +41,30 @@ function CalendarEventDetails({ event, sourceLabel, onClose }: { event: Calendar
   const times = event.start.kind === 'dateTime' && event.end.kind === 'dateTime'
     ? `${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))} – ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.end.dateTime))}${timeZone ? ` (${timeZone})` : ''}`
     : 'Dia inteiro';
+  const sourceColor = eventSourceColor(event);
+  const provider = event.provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook';
   return <DashboardModal titleId="calendar-event-details-title" onClose={onClose}>
-    <div className="flex items-start justify-between gap-3">
-      <h2 id="calendar-event-details-title" className="text-lg font-bold text-slate-950">{event.title}</h2>
-      <button type="button" aria-label="Fechar detalhes" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
-    </div>
-    <dl className="mt-5 space-y-3 text-sm">
-      <div><dt className="text-xs font-medium text-slate-500">Data</dt><dd className="mt-0.5 text-slate-800">{fullDate}</dd></div>
-      <div><dt className="text-xs font-medium text-slate-500">Horário</dt><dd className="mt-0.5 text-slate-800">{times}</dd></div>
+    <div className="flex items-start gap-3 pr-8"><span aria-hidden="true" className="mt-1 h-10 w-1 shrink-0 rounded-full bg-slate-300" style={sourceColor ? { backgroundColor: sourceColor } : undefined} /><div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-800">Compromisso</p><h2 id="calendar-event-details-title" className="mt-1 break-words text-xl font-bold leading-6 text-slate-950">{event.title}</h2></div></div>
+    <button type="button" aria-label="Fechar detalhes do compromisso" onClick={onClose} className="absolute right-4 top-4 rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><X className="h-4 w-4" /></button>
+    <dl className="mt-5 grid grid-cols-1 gap-2.5 text-sm sm:grid-cols-2">
+      <div className="rounded-xl bg-slate-50 p-3"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarDays className="h-4 w-4" aria-hidden="true" />Data</dt><dd className="mt-1.5 text-slate-800">{fullDate}</dd></div>
+      <div className="rounded-xl bg-slate-50 p-3"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><Clock3 className="h-4 w-4" aria-hidden="true" />Horário</dt><dd className="mt-1.5 text-slate-800">{times}</dd></div>
       {!privateEvent && <>
-        <div><dt className="text-xs font-medium text-slate-500">Provedor</dt><dd className="mt-0.5 text-slate-800">{event.provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'}</dd></div>
-        <div><dt className="text-xs font-medium text-slate-500">Status</dt><dd className="mt-0.5 text-slate-800">{event.status === 'CANCELLED' ? 'Cancelado' : 'Confirmado'}</dd></div>
-        {event.recurrence?.isOccurrence && <div><dt className="text-xs font-medium text-slate-500">Recorrência</dt><dd className="mt-0.5 flex items-center gap-1 text-slate-800"><Repeat2 className="h-3.5 w-3.5" aria-hidden="true" />Evento recorrente</dd></div>}
-        {(sourceLabel || event.sourceName) && <div><dt className="text-xs font-medium text-slate-500">Calendário de origem</dt><dd className="mt-0.5 flex items-center gap-2 text-slate-800"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-400" style={safeCalendarSourceColor(event.sourceColor) ? { backgroundColor: event.sourceColor! } : undefined} />{sourceLabel || event.sourceName}</dd></div>}
+        <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarRange className="h-4 w-4" aria-hidden="true" />Calendário e provedor</dt><dd className="mt-1.5 flex flex-wrap items-center gap-2 text-slate-800"><span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-400" style={sourceColor ? { backgroundColor: sourceColor } : undefined} />{sourceLabel || event.sourceName || provider}</span>{(sourceLabel || event.sourceName) && <span className="text-xs text-slate-500">· {provider}</span>}</dd></div>
+        <div className="flex items-center gap-2 px-1 py-1 text-xs text-slate-600"><CheckCircle2 className="h-4 w-4 text-slate-400" aria-hidden="true" /><span className="rounded-full bg-slate-100 px-2.5 py-1">{event.status === 'CANCELLED' ? 'Cancelado' : 'Confirmado'}</span></div>
+        {event.recurrence?.isOccurrence && <div className="flex items-center gap-2 px-1 py-1 text-xs text-slate-600"><Repeat2 className="h-4 w-4 text-slate-400" aria-hidden="true" />Evento recorrente</div>}
       </>}
     </dl>
-    <button type="button" onClick={onClose} className="mt-6 min-h-10 w-full rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Fechar</button>
   </DashboardModal>;
 }
 
-export function CalendarGridView({ events, period, from }: {
+export function CalendarGridView({ events, period, from, selectedDate, daySelectionRequest, onDateSelect }: {
   events: CalendarEventDTO[];
   period: 'week' | 'month';
   from: string;
+  selectedDate?: string;
+  daySelectionRequest?: { date: string; id: number } | null;
+  onDateSelect?: (date: string) => void;
 }) {
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', []);
   const dates = useMemo(() => period === 'week' ? calendarWeekDates(from) : calendarMonthDates(from), [from, period]);
@@ -71,6 +72,7 @@ export function CalendarGridView({ events, period, from }: {
   const [now, setNow] = useState(() => new Date());
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDTO | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  useEffect(() => { if (daySelectionRequest) setSelectedDay(daySelectionRequest.date); }, [daySelectionRequest?.id, daySelectionRequest?.date]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
@@ -87,6 +89,7 @@ export function CalendarGridView({ events, period, from }: {
     setSelectedEvent(event);
     setSelectedDay(null);
   };
+  const requestDay = (date: string) => onDateSelect ? onDateSelect(date) : setSelectedDay(date);
   const renderDayDetails = () => selectedDay && <DashboardModal titleId="calendar-day-details-title" onClose={() => setSelectedDay(null)}>
     <h2 id="calendar-day-details-title" className="text-lg font-bold text-slate-950">{dateLabel(selectedDay, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
     <p className="mt-1 text-sm text-slate-500">{dayEvents.length} compromisso{dayEvents.length === 1 ? '' : 's'}</p>
@@ -161,7 +164,7 @@ export function CalendarGridView({ events, period, from }: {
             const dayEvents = events.filter((event) => event.start.kind === 'date' && event.end.kind === 'date'
               ? date >= event.start.date && date < event.end.date
               : segments.timed.some((item) => item.date === date && item.event.id === event.id));
-            return <button key={date} type="button" onClick={() => setSelectedDay(date)} aria-label={`${dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${dayEvents.length} compromissos`} className={`flex min-h-12 flex-col items-center justify-center rounded-lg border text-xs ${date === today ? 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-900' : inMonth ? 'border-slate-100 bg-white text-slate-700' : 'border-transparent bg-slate-50 text-slate-300'}`}>
+            return <button key={date} type="button" onClick={() => requestDay(date)} aria-current={date === today ? 'date' : undefined} aria-pressed={date === selectedDate} aria-label={`${dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${dayEvents.length} compromissos`} className={`flex min-h-12 flex-col items-center justify-center rounded-lg border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 ${date === selectedDate && date !== today ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : date === today ? 'border-slate-100 bg-white font-semibold text-slate-900' : inMonth ? 'border-slate-100 bg-white text-slate-700' : 'border-transparent bg-slate-50 text-slate-300'}`}>
               <span>{dateLabel(date, { day: 'numeric' })}</span><span className="mt-0.5 flex h-1.5 items-center gap-0.5">{dayEvents.slice(0, 3).map((event) => <i key={event.id} aria-hidden="true" className="h-1 w-1 rounded-full" style={{ backgroundColor: eventSourceColor(event) || '#94a3b8' }} />)}{dayEvents.length > 3 && <b className="text-[8px] leading-none">+{dayEvents.length - 3}</b>}</span>
             </button>;
           })}
@@ -178,11 +181,11 @@ export function CalendarGridView({ events, period, from }: {
               : segments.timed.some((item) => item.date === date && item.event.id === event.id));
             const visible = dayEvents.slice(0, 3);
             const excess = Math.max(0, dayEvents.length - visible.length);
-            return <div key={date} className={`min-h-32 border-b border-r border-slate-200 p-2 sm:min-h-36 sm:p-2.5 ${inMonth ? 'bg-white' : 'bg-slate-50/70'} ${date === today ? 'ring-1 ring-inset ring-emerald-500 bg-emerald-50/30' : ''}`}>
-              <button type="button" onClick={() => setSelectedDay(date)} aria-label={`Ver compromissos de ${dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`} className={`mb-2 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${date === today ? 'bg-[#008f39] text-white shadow-sm' : inMonth ? 'text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:bg-slate-200'}`}>{dateLabel(date, { day: 'numeric' })}</button>
+            return <div key={date} className={`min-h-32 border-b border-r border-slate-200 p-2 sm:min-h-36 sm:p-2.5 ${inMonth ? 'bg-white' : 'bg-slate-50/70'} ${date === today ? 'bg-emerald-50/30' : ''}`}>
+              <button type="button" onClick={() => requestDay(date)} aria-current={date === today ? 'date' : undefined} aria-pressed={date === selectedDate} aria-label={`Ver compromissos de ${dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`} className={`mb-2 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 ${date === today ? 'bg-[#008f39] text-white shadow-sm' : date === selectedDate ? 'bg-emerald-100 text-emerald-900' : inMonth ? 'text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:bg-slate-200'}`}>{dateLabel(date, { day: 'numeric' })}</button>
               <div className="space-y-1.5">
                 {visible.map((event) => { const color = eventSourceColor(event); return <button key={event.id} type="button" aria-label={`${event.title}${event.start.kind === 'dateTime' ? ` às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))}` : ', dia inteiro'}`} onClick={() => openEvent(event)} className={`group relative block w-full truncate rounded-md border border-slate-200 border-l-[3px] px-1.5 py-1.5 text-left text-[10px] font-medium leading-[14px] text-slate-700 ${event.status === 'CANCELLED' ? 'bg-slate-50 text-slate-500 line-through' : 'hover:brightness-[0.98]'}`} style={{ borderLeftColor: color || '#94a3b8', backgroundColor: event.status === 'CANCELLED' ? undefined : color ? `color-mix(in srgb, ${color} 12%, white)` : '#f1f5f9' }}>{event.start.kind === 'date' ? <span className="mr-1 text-[9px] font-semibold uppercase text-slate-500">Dia inteiro</span> : <span className="mr-1 tabular-nums text-slate-500">{new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))}</span>}{event.title}<span role="tooltip" className="sr-only">Abrir detalhes do compromisso</span></button>; })}
-                {excess > 0 && <button type="button" onClick={() => setSelectedDay(date)} className="w-full truncate rounded px-1.5 py-1 text-left text-[10px] font-semibold text-emerald-800 hover:bg-emerald-50">+{excess} compromisso{excess === 1 ? '' : 's'}</button>}
+                {excess > 0 && <button type="button" onClick={() => requestDay(date)} className="w-full truncate rounded px-1.5 py-1 text-left text-[10px] font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">+{excess} compromisso{excess === 1 ? '' : 's'}</button>}
               </div>
             </div>;
           })}
