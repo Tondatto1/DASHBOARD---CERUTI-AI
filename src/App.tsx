@@ -319,7 +319,7 @@ export default function App({
   const loaderSession = authState.status === "loading"
     ? "loading"
     : authState.status === "authenticated" ? "authenticated" : "terminal";
-  const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
+  const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: !isCalendarConnectRoute && initialDashboardPending });
 
   return (
     <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>
