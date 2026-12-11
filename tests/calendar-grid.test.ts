@@ -156,6 +156,34 @@ test('calendar is the page-entry default and keeps the monthly grid available wi
   assert.match(source, /role="status" aria-label="Carregando calendário"/u);
 });
 
+test('calendar sidebar shows a source-color legend below the navigation panel', () => {
+  const previousWindow = Reflect.get(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 1280 } });
+  try {
+    const html = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, {
+      events: [
+        event('trabalho', timed('2026-12-09T09:00:00Z'), timed('2026-12-09T09:30:00Z'), { sourceId: 'work', sourceName: 'Trabalho', sourceColor: '#00a83e' }),
+        event('pessoal', timed('2026-12-10T10:00:00Z'), timed('2026-12-10T10:30:00Z'), { sourceId: 'personal', sourceName: 'Pessoal', sourceColor: null }),
+      ], isLoading: false, error: null, retryableError: true, period: 'month', rangeFrom: '2026-12-01', selectedDate: '2026-12-09',
+      viewMode: 'calendar', customFrom: '', customTo: '', hasConnection: true, own: true, rangeLabel: 'dezembro de 2026',
+      navigationDisabled: false, todayDisabled: false, onPeriodChange: () => undefined, onCustomFromChange: () => undefined,
+      onCustomToChange: () => undefined, onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined,
+      onDateSelect: () => undefined, onRetry: () => undefined,
+    }));
+    const panelPosition = html.indexOf('id="calendar-navigation-sidebar"');
+    const legendPosition = html.indexOf('aria-label="Legenda de cores do calendário"');
+    assert.ok(panelPosition >= 0 && legendPosition > panelPosition, 'the legend follows the navigation and agenda panel');
+    assert.match(html, /Legenda de cores/u);
+    assert.match(html, /Trabalho/u);
+    assert.match(html, /border-left-color:#00a83e/u);
+    assert.match(html, /Pessoal · cor padrão/u, 'agendas without a color use the neutral swatch and say so');
+    assert.match(html, /border-left-color:#94a3b8/u);
+  } finally {
+    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
+    else Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow });
+  }
+});
+
 test('month distinguishes today from selection and keeps keyboard focus separate', async () => {
   const source = await readFile(new URL('../src/components/calendar/CalendarGridView.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /ring-1 ring-inset ring-emerald-500/u, 'today does not outline the whole cell');

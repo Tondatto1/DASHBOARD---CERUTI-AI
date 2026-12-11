@@ -168,7 +168,8 @@ export function CalendarMemberAgenda({
       {isLoading && viewMode === 'list' && <div role="status" aria-label="Carregando compromissos" className="space-y-2"><div className="h-9 animate-pulse rounded bg-slate-200/70" /><div className="h-9 animate-pulse rounded bg-slate-200/70" /></div>}
       {!isLoading && !error && viewMode === 'list' && events.length === 0 && <div className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">Nenhum compromisso neste período</p><p className="mt-1 text-xs text-slate-500">Tente outra data ou selecione um intervalo diferente.</p></div>}
       {!error && viewMode === 'calendar' && <div className="flex min-w-0 flex-col gap-3 pb-16 md:flex-row md:items-start">
-        {sidebarOpen && <aside id="calendar-navigation-sidebar" aria-label="Navegação e filtros do calendário" className="w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] md:sticky md:top-3 md:w-60">
+        {sidebarOpen && <div className="w-full shrink-0 md:sticky md:top-3 md:w-60">
+          <aside id="calendar-navigation-sidebar" aria-label="Navegação e filtros do calendário" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <MiniCalendar events={events} selectedDate={selectedDate} onSelectDate={selectMiniCalendarDate} />
           <div className="border-t border-slate-100 p-3">
             <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Agendas</h3><div className="flex gap-2"><button type="button" onClick={() => setSelectedSourceIds(null)} className="text-[11px] font-medium text-emerald-800 hover:underline">Todas</button><button type="button" onClick={() => setSelectedSourceIds([])} className="text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:underline">Nenhuma</button></div></div>
@@ -176,7 +177,14 @@ export function CalendarMemberAgenda({
               {sources.map((source) => <label key={source.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 text-xs text-slate-700 hover:bg-slate-50"><input type="checkbox" checked={selectedSourceIds === null || selectedSourceIds.includes(source.id)} onChange={(event) => toggleSource(source.id, event.currentTarget.checked)} className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600" /><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-slate-400" style={source.color ? { backgroundColor: source.color } : undefined} /><span className="min-w-0 truncate">{source.name}</span></label>)}
             </fieldset>}
           </div>
-        </aside>}
+          </aside>
+          <section aria-label="Legenda de cores do calendário" className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Legenda de cores</h3>
+            {sources.length === 0 ? <p className="text-xs leading-5 text-slate-500">As cores das agendas aparecerão aqui quando houver compromissos com origem identificada.</p> : <ul className="space-y-1.5">
+              {sources.map((source) => <li key={source.id} className="flex min-h-7 items-center gap-2 text-xs text-slate-700"><span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-sm border border-slate-200 border-l-[3px] bg-slate-100" style={{ borderLeftColor: source.color || '#94a3b8', backgroundColor: source.color ? `color-mix(in srgb, ${source.color} 12%, white)` : '#f1f5f9' }} /><span className="min-w-0 truncate">{source.name}{source.color ? '' : ' · cor padrão'}</span></li>)}
+            </ul>}
+          </section>
+        </div>}
         <div className="min-w-0 flex-1">{isLoading ? <div role="status" aria-label="Carregando calendário" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"><div className="h-8 animate-pulse rounded bg-slate-100"/><div className="h-64 animate-pulse rounded bg-slate-100"/></div> : <CalendarGridView events={filteredEvents} period="month" from={rangeFrom} selectedDate={selectedDate} daySelectionRequest={daySelectionRequest} onDaySelectionRequestHandled={acknowledgeDaySelectionRequest} onDateSelect={selectMiniCalendarDate} />}</div>
       </div>}
       {!isLoading && !error && viewMode === 'list' && events.length > 0 && <div className="space-y-3 pb-16">{groups.map((group) => <CalendarEventGroup key={group.date} date={group.date} events={group.events} />)}</div>}
