@@ -154,7 +154,7 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
   const month = from.slice(0, 7);
   const weekdayNames = Array.from({ length: 7 }, (_, index) => dateLabel(addCalendarDays('2026-01-05', index), { weekday: 'short' }).replace('.', ''));
   return <>
-    <div role="region" aria-label="Visualização mensal" className="max-h-[calc(100dvh-17rem)] min-h-[320px] touch-pan-y overflow-auto overscroll-contain rounded-xl border border-slate-200 bg-white">
+    <div role="region" aria-label="Visualização mensal" className="min-w-0 rounded-xl border border-slate-200 bg-white">
       <div className="p-2 md:hidden">
         <div className="mb-1 grid grid-cols-7 text-center">{weekdayNames.map((day) => <span key={day} className="py-2 text-[10px] font-semibold uppercase text-slate-500">{day.slice(0, 1)}</span>)}</div>
         <div className="grid grid-cols-7 gap-1">
@@ -172,7 +172,7 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
       </div>
       <div className="hidden min-w-0 md:block">
         <div className="sticky top-0 z-20 grid grid-cols-7 border-b border-slate-200 bg-slate-50/95 backdrop-blur-sm">{weekdayNames.map((day) => <div key={day} className="border-r border-slate-200 py-2 text-center text-[11px] font-semibold uppercase text-slate-500">{day}</div>)}</div>
-        <div className="grid grid-cols-7">
+        <div className="grid grid-cols-7" style={{ gridAutoRows: `minmax(max(8rem, calc((100dvh - 24rem) / ${dates.length / 7})), auto)` }}>
           {dates.map((date) => {
             const inMonth = date.startsWith(month);
             const dayEvents = events.filter((event) => event.start.kind === 'date' && event.end.kind === 'date'
@@ -180,10 +180,20 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
               : segments.timed.some((item) => item.date === date && item.event.id === event.id));
             const visible = dayEvents.slice(0, 3);
             const excess = Math.max(0, dayEvents.length - visible.length);
-            return <div key={date} className={`min-h-32 border-b border-r border-slate-200 p-2 sm:min-h-36 sm:p-2.5 ${inMonth ? 'bg-white' : 'bg-slate-50/70'} ${date === today ? 'bg-emerald-50/30' : ''}`}>
+            return <div key={date} className={`min-w-0 border-b border-r border-slate-200 p-2 sm:p-2.5 ${inMonth ? 'bg-white' : 'bg-slate-50/70'} ${date === today ? 'bg-emerald-50/30' : ''}`}>
               <button type="button" onClick={() => requestDay(date)} aria-current={date === today ? 'date' : undefined} aria-pressed={date === selectedDate} aria-label={`Ver compromissos de ${dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`} className={`mb-2 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 ${date === today ? 'bg-[#008f39] text-white shadow-sm' : date === selectedDate ? 'bg-emerald-100 text-emerald-900' : inMonth ? 'text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:bg-slate-200'}`}>{dateLabel(date, { day: 'numeric' })}</button>
-              <div className="space-y-1.5">
-                {visible.map((event) => { const color = eventSourceColor(event); return <button key={event.id} type="button" aria-label={`${event.title}${event.start.kind === 'dateTime' ? ` às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))}` : ', dia inteiro'}`} onClick={() => openEvent(event)} className={`group relative block w-full truncate rounded-md border border-slate-200 border-l-[3px] px-1.5 py-1.5 text-left text-[10px] font-medium leading-[14px] text-slate-700 ${event.status === 'CANCELLED' ? 'bg-slate-50 text-slate-500 line-through' : 'hover:brightness-[0.98]'}`} style={{ borderLeftColor: color || '#94a3b8', backgroundColor: event.status === 'CANCELLED' ? undefined : color ? `color-mix(in srgb, ${color} 12%, white)` : '#f1f5f9' }}>{event.start.kind === 'date' ? <span className="mr-1 text-[9px] font-semibold uppercase text-slate-500">Dia inteiro</span> : <span className="mr-1 tabular-nums text-slate-500">{new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))}</span>}{event.title}<span role="tooltip" className="sr-only">Abrir detalhes do compromisso</span></button>; })}
+              <div className="calendar-month-events space-y-1.5">
+                {visible.map((event) => {
+                  const color = safeCalendarSourceColor(event.sourceColor);
+                  const label = event.start.kind === 'date'
+                    ? 'Dia inteiro'
+                    : new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime));
+                  return <button key={event.id} type="button" aria-label={`${event.title}${event.start.kind === 'dateTime' ? ` às ${label}` : ', dia inteiro'}`} onClick={() => openEvent(event)} className={`calendar-month-event group relative w-full rounded-md border border-slate-200 border-l-[3px] text-left text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${event.status === 'CANCELLED' ? 'bg-slate-50 text-slate-500 line-through' : 'hover:brightness-[0.98]'}`} style={{ borderLeftColor: color || '#94a3b8', backgroundColor: event.status === 'CANCELLED' ? undefined : color ? `color-mix(in srgb, ${color} 12%, white)` : '#f1f5f9' }}>
+                    <span className={`calendar-month-event-time tabular-nums text-slate-500 ${event.start.kind === 'date' ? 'calendar-month-event-all-day font-medium' : 'font-medium'}`}>{label}</span>
+                    <span className="calendar-month-event-title">{event.title}</span>
+                    <span role="tooltip" className="sr-only">Abrir detalhes do compromisso</span>
+                  </button>;
+                })}
                 {excess > 0 && <button type="button" onClick={() => requestDay(date)} className="w-full truncate rounded px-1.5 py-1 text-left text-[10px] font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">+{excess} compromisso{excess === 1 ? '' : 's'}</button>}
               </div>
             </div>;

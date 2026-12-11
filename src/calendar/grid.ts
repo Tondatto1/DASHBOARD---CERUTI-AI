@@ -31,7 +31,10 @@ export function calendarMonthDates(monthDate: string): string[] {
   const [year, month] = monthDate.slice(0, 10).split('-').map(Number);
   const first = `${year}-${String(month).padStart(2, '0')}-01`;
   const firstDay = calendarWeekDates(first)[0]!;
-  return Array.from({ length: 42 }, (_, index) => addCalendarDays(firstDay, index));
+  const firstWeekdayOffset = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const monthDayCount = new Date(Date.UTC(year!, month!, 0)).getUTCDate();
+  const weekCount = Math.ceil((firstWeekdayOffset + monthDayCount) / 7);
+  return Array.from({ length: weekCount * 7 }, (_, index) => addCalendarDays(firstDay, index));
 }
 
 function zonedDateKey(value: Date, timeZone: string): string {

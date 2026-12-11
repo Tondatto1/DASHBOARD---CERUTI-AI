@@ -21,10 +21,13 @@ const allDay = (date: string): CalendarEventDateDTO => ({ kind: 'date', date, ti
 test('week and month grids cover the expected local dates and Monday-first weeks', () => {
   assert.deepEqual(calendarWeekDates('2026-12-09'), ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']);
   const month = calendarMonthDates('2026-02-12');
-  assert.equal(month.length, 42);
+  assert.equal(month.length, 35, 'months use the minimum number of complete weeks');
   assert.equal(month[0], '2026-01-26');
   assert.equal(month[6], '2026-02-01');
   assert.equal(month[34], '2026-03-01');
+  assert.equal(calendarMonthDates('2021-02-01').length, 28, 'a Monday-start February uses four weeks');
+  assert.equal(calendarMonthDates('2026-12-01').length, 35, 'December 2026 uses five weeks');
+  assert.equal(calendarMonthDates('2026-08-01').length, 42, 'August 2026 uses six weeks');
 });
 
 test('weekly segments split midnight crossings and lay overlapping appointments side by side', () => {
@@ -193,4 +196,21 @@ test('week and month provide a compact mobile layout, accessible event details, 
   assert.doesNotMatch(source, /\$\{timeZone \? ` \(\$\{timeZone\}\)`/u, 'event details do not append the timezone name');
   assert.match(source, /variant="event-details"/u, 'event details use the wider dialog variant');
   assert.match(source, /text-\[13px\].*sm:whitespace-nowrap/u, 'long dates stay on one line on wider screens and can wrap on narrow phones');
+  const styles = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
+  assert.match(styles, /container-type: inline-size/u);
+  assert.match(styles, /@container calendar-month-cell \(max-width: 189px\)/u);
+  assert.match(styles, /@container calendar-month-cell \(max-width: 74px\)/u, 'very narrow cells can wrap the all-day label and long words');
+  assert.match(styles, /@container calendar-month-cell \(max-width: 74px\)[\s\S]*?text-overflow: ellipsis;[\s\S]*?white-space: nowrap;/u, 'extremely narrow cells keep the title readable with a single ellipsized line');
+  assert.match(styles, /min-height: 44px/u);
+  assert.match(styles, /font-size: 13px/u);
+  assert.match(source, /gridAutoRows: `minmax\(max\(8rem, calc\(\(100dvh - 24rem\) \/ \$\{dates\.length \/ 7\}\)\), auto\)`/u, 'month row minimum accounts for the displayed week count');
+  assert.doesNotMatch(source, /aria-label="Visualização mensal" className="max-h-/u, 'the monthly grid uses document scrolling instead of a nested scroll region');
+  const month = renderToStaticMarkup(React.createElement(CalendarGridView, { events: [
+    event('holiday', allDay('2026-12-10'), allDay('2026-12-11'), { title: 'Feriado de confraternização', sourceId: 'holiday-calendar', sourceName: 'Feriados', sourceColor: '#ff9900' }),
+    event('busy', timed('2026-12-10T14:00:00Z'), timed('2026-12-10T14:30:00Z'), { title: 'Ocupado', sourceId: 'private-calendar', sourceName: 'Agenda particular', sourceColor: '#8b5cf6' }),
+  ], period: 'month', from: '2026-12-01' }));
+  assert.match(month, /Dia inteiro/u);
+  assert.match(month, /border-left-color:#ff9900/u);
+  assert.match(month, /border-left-color:#8b5cf6/u, 'busy event cards retain their agenda color');
+  assert.doesNotMatch(month, /Agenda particular/u, 'a private source name is not exposed in the month card');
 });
