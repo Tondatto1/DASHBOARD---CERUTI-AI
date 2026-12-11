@@ -197,6 +197,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const [disconnectTarget, setDisconnectTarget] = useState<CalendarConnectionDTO | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [agentCampoSuccessOpen, setAgentCampoSuccessOpen] = useState(false);
+  const [agentCampoWhatsAppHref, setAgentCampoWhatsAppHref] = useState<string | null>(null);
   const [googleCalendarSourcesOpen, setGoogleCalendarSourcesOpen] = useState(false);
   const [selectedGoogleCalendarCount, setSelectedGoogleCalendarCount] = useState<number | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -209,7 +210,6 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const lastProviderLimitToastKey = useRef<string | null>(null);
   const pendingAgendaSyncToast = useRef<{ trackingKey: string; agendaKey: string } | null>(null);
   const calendarOAuthCallback = useRef(initialOAuthCallback ?? (typeof window === 'undefined' ? null : parseOAuthCallback(window.location.href)));
-  const agentCampoWhatsAppHref = agentCampoWhatsAppUrl((import.meta.env as Record<string, string | undefined>).VITE_AGENT_CAMPO_WHATSAPP_NUMBER);
 
   useEffect(() => () => syncRequestController.current?.abort(), [accessToken, currentMembershipId, organizationId]);
 
@@ -263,6 +263,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
             if (controller.signal.aborted) return;
             calendarOAuthCallback.current = null;
             if (confirmsAgentCampoCalendarConnection(result, callback.feedback.provider)) {
+              setAgentCampoWhatsAppHref(agentCampoWhatsAppUrl(result.whatsappReturnUrl));
               setAgentCampoSuccessOpen(true);
               setActionFeedback(null);
             } else {
@@ -793,7 +794,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
           <h2 id="agent-campo-calendar-success-title" className="text-xl font-bold tracking-tight text-slate-950">Calendário conectado! ✅</h2>
           <p className="mt-3 text-sm leading-6 text-slate-600">Sua agenda do Google foi conectada ao Ceruti com sucesso. Agora você pode consultar e organizar seus compromissos diretamente pelo WhatsApp. Deseja voltar para o agente?</p>
           {agentCampoWhatsAppHref ? <a href={agentCampoWhatsAppHref} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#00a83e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"><MessageCircle aria-hidden="true" className="h-4 w-4" />Sim, voltar ao WhatsApp</a>
-            : <p className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-5 text-slate-600">O WhatsApp do Agent Campo não está configurado neste ambiente. Você pode continuar no Dashboard.</p>}
+            : <p className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-5 text-slate-600">O link de retorno para o WhatsApp não está disponível nesta confirmação. Você pode continuar no Dashboard.</p>}
           <button type="button" onClick={() => setAgentCampoSuccessOpen(false)} className={`${agentCampoWhatsAppHref ? 'mt-2' : 'mt-4'} min-h-11 w-full rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600`}>Não, continuar no Dashboard</button>
         </div>
       </DashboardModal>}

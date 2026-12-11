@@ -102,6 +102,35 @@ test('validates callback result by the authenticated organization and keeps the 
   await assert.rejects(verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', 'not-a-result-token'), (error: unknown) => (error as ApiError).code === 'CALENDAR_OAUTH_RESULT_NOT_FOUND');
 });
 
+test('accepts Billing WhatsApp return URLs when present and remains compatible when absent or null', async () => {
+  let responseData: Record<string, unknown> = {
+    result: 'CONNECTED_NOW', provider: 'google', connectedAt: '2026-12-11T12:00:00.000Z',
+    lastSuccessfulSyncAt: null, syncStatus: 'QUEUED',
+    whatsappReturnUrl: 'https://wa.me/5511999999999?text=Conectei%20meu%20calend%C3%A1rio',
+  };
+  globalThis.fetch = (async (input) => input === '/identity/login'
+    ? Response.json({ ok: true, session: { accessToken: 'calendar-session', accessExpiresAt: '' } })
+    : Response.json({ ok: true, data: responseData })) as typeof fetch;
+  const access = await login('calendar@example.test', 'offline-test-only');
+
+  const withUrl = await verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken);
+  assert.equal(withUrl.whatsappReturnUrl, 'https://wa.me/5511999999999?text=Conectei%20meu%20calend%C3%A1rio');
+  assert.equal(agentCampoWhatsAppUrl(withUrl.whatsappReturnUrl), withUrl.whatsappReturnUrl);
+
+  delete responseData.whatsappReturnUrl;
+  const fromOlderBilling = await verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken);
+  assert.equal(fromOlderBilling.whatsappReturnUrl, undefined);
+  assert.equal(agentCampoWhatsAppUrl(fromOlderBilling.whatsappReturnUrl), null);
+
+  responseData = { ...responseData, whatsappReturnUrl: null };
+  const withoutConfiguredLink = await verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken);
+  assert.equal(withoutConfiguredLink.whatsappReturnUrl, null);
+  assert.equal(agentCampoWhatsAppUrl(withoutConfiguredLink.whatsappReturnUrl), null);
+
+  responseData = { ...responseData, whatsappReturnUrl: 42 };
+  await assert.rejects(verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken), (error: unknown) => (error as ApiError).code === 'INVALID_API_RESPONSE');
+});
+
 test('absent, expired, and session-incompatible result markers never verify a callback', async () => {
   globalThis.fetch = (async (_input, init) => init?.method === 'POST'
     ? Response.json({ ok: true, session: { accessToken: 'calendar-session', accessExpiresAt: '' } })
@@ -191,15 +220,22 @@ test('captures Agent Campo callback metadata, removes transient parameters, and 
   assert.equal(expiredAttemptMarker, null);
 });
 
-test('maps documented redemption errors without exposing API detail and safely configures WhatsApp per environment', () => {
+test('maps documented redemption errors without exposing API detail and validates Billing WhatsApp URLs', () => {
   assert.match(agentCampoCalendarConnectError(new ApiError('private', 403, 'CALENDAR_CONNECT_TICKET_SESSION_MISMATCH')).message, /Este link pertence a outro acesso/u);
   assert.match(agentCampoCalendarConnectError(new ApiError('private', 403, 'CALENDAR_ENTITLEMENT_REQUIRED')).message, /não está disponível/u);
   assert.match(agentCampoCalendarConnectError(new ApiError('private', 403, 'CALENDAR_CONNECT_TICKET_CSRF_REJECTED')).message, /solicite um novo link/u);
   assert.match(agentCampoCalendarConnectError(new ApiError('private', 409, 'CALENDAR_CONNECT_TICKET_INVALID')).message, /expirou ou já foi utilizado/u);
   assert.match(agentCampoCalendarConnectError(new ApiError('private', 503, 'CALENDAR_INTEGRATION_UNAVAILABLE')).message, /Não foi possível conectar/u);
   assert.equal(agentCampoWhatsAppUrl(undefined), null);
-  assert.equal(agentCampoWhatsAppUrl('5567999999999'), null);
-  assert.equal(agentCampoWhatsAppUrl('+5511999999999'), 'https://wa.me/5511999999999?text=Conectei%20meu%20calend%C3%A1rio!');
+  assert.equal(agentCampoWhatsAppUrl('https://wa.me/5511999999999?text=Conectei%20meu%20calend%C3%A1rio'), 'https://wa.me/5511999999999?text=Conectei%20meu%20calend%C3%A1rio');
+  assert.equal(agentCampoWhatsAppUrl('https://WA.ME/5511999999999'), 'https://wa.me/5511999999999');
+  assert.equal(agentCampoWhatsAppUrl('http://wa.me/5511999999999'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://wa.me.evil.example/5511999999999'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://evil.example/5511999999999'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://user@wa.me/5511999999999'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://wa.me:8443/5511999999999'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://wa.me/not-a-phone'), null);
+  assert.equal(agentCampoWhatsAppUrl('https://wa.me/+5511999999999'), null);
 });
 
 test('Vercel routes the connection page to the SPA without caching or forwarding its ticket as a referrer', async () => {

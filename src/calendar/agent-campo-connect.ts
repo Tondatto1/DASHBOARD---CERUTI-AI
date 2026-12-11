@@ -92,6 +92,7 @@ export interface AgentCampoCalendarOAuthResult {
   connectedAt: string;
   lastSuccessfulSyncAt: string | null;
   syncStatus: 'IDLE' | 'QUEUED' | 'SYNCING' | 'SUCCEEDED' | 'FAILED' | 'REAUTH_REQUIRED';
+  whatsappReturnUrl?: string | null;
 }
 
 export function confirmsAgentCampoCalendarConnection(
@@ -119,6 +120,7 @@ export async function verifyAgentCampoCalendarOAuthResult(accessToken: string, o
       if (data.result !== 'CONNECTED_NOW' || data.provider !== 'google' || typeof data.connectedAt !== 'string'
         || !Number.isFinite(Date.parse(data.connectedAt))
         || !(data.lastSuccessfulSyncAt === null || (typeof data.lastSuccessfulSyncAt === 'string' && Number.isFinite(Date.parse(data.lastSuccessfulSyncAt))))
+        || (Object.prototype.hasOwnProperty.call(data, 'whatsappReturnUrl') && data.whatsappReturnUrl !== null && typeof data.whatsappReturnUrl !== 'string')
         || !validSyncStatuses.includes(String(data.syncStatus))) {
         throw new ApiError('Resposta inválida do calendário.', 502, 'INVALID_API_RESPONSE');
       }
@@ -151,9 +153,13 @@ export function agentCampoCalendarConnectError(error: unknown) {
   return { kind: 'unknown' as const, message: 'Não foi possível concluir a conexão. Volte ao Agent Campo e solicite um novo link.' };
 }
 
-export function agentCampoWhatsAppUrl(value: string | undefined) {
-  const number = value?.trim();
-  if (!number || !/^\+[1-9][0-9]{7,14}$/u.test(number)) return null;
-  const digits = number.slice(1);
-  return `https://wa.me/${digits}?text=${encodeURIComponent('Conectei meu calendário!')}`;
+export function agentCampoWhatsAppUrl(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let url: URL;
+  try { url = new URL(value); }
+  catch { return null; }
+  const authority = url.href.match(/^https:\/\/([^/?#]*)/iu)?.[1] ?? '';
+  if (url.protocol !== 'https:' || url.hostname !== 'wa.me' || url.port || url.username || url.password
+    || authority.includes('@') || !/^\/[1-9][0-9]{7,14}$/u.test(url.pathname)) return null;
+  return url.toString();
 }
