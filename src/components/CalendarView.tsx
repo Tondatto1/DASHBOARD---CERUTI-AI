@@ -183,7 +183,8 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<CalendarConnectionFilter>('all');
   const [expandedMembershipId, setExpandedMembershipId] = useState<string | null>(null);
-  const [period, setPeriod] = useState<CalendarPeriod>('week');
+  const [calendarViewMode, setCalendarViewMode] = useState<'list' | 'calendar'>('calendar');
+  const [period, setPeriod] = useState<CalendarPeriod>('month');
   const [rangeReference, setRangeReference] = useState(() => new Date());
   const [customFrom, setCustomFrom] = useState(() => dateInput(new Date()));
   const [customTo, setCustomTo] = useState(() => dateInput(new Date()));
@@ -390,7 +391,9 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const syncAgendaContext = useRef<{ agendaKey: string | null; membershipId: string | null }>({ agendaKey: null, membershipId: null });
   syncAgendaContext.current = { agendaKey, membershipId: expandedMembershipId };
   const rangeLabel = calendarRange ? formatCalendarRangeLabel(period, calendarRange) : 'Intervalo inválido';
-  const todayDisabled = calendarRange ? calendarRangeContainsDate(calendarRange, new Date()) : false;
+  const todayDisabled = period === 'month'
+    ? dateInput(rangeReference) === dateInput(new Date())
+    : calendarRange ? calendarRangeContainsDate(calendarRange, new Date()) : false;
 
   const navigatePeriod = (direction: -1 | 1) => {
     if (period === 'custom') {
@@ -412,6 +415,15 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
       const todayValue = dateInput(today);
       setCustomFrom(todayValue);
       setCustomTo(todayValue);
+    }
+  };
+  const goToCalendarDate = (value: string) => {
+    const [year, month, day] = value.split('-').map(Number);
+    const selected = new Date(year!, month! - 1, day!, 12);
+    setRangeReference(selected);
+    if (period === 'custom') {
+      setCustomFrom(value);
+      setCustomTo(value);
     }
   };
 
@@ -777,7 +789,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
             return <CalendarMemberRow key={member.membershipId} member={member} peerNames={members.map((item) => item.name)} index={index} connection={connection} connections={connections} currentMembershipId={currentMembershipId} expanded={expanded}
               events={rowAgenda?.events ?? []} eventLoading={rangeError ? false : Boolean(expanded && (!rowAgenda || rowAgenda.loading))} eventError={rangeError ?? rowAgenda?.error ?? null}
               period={period} customFrom={customFrom} customTo={customTo} busy={busyMembershipId === currentMembershipId} syncBlocked={syncBlockedUntil !== null && syncClock < syncBlockedUntil}
-              rangeLabel={rangeLabel} navigationDisabled={!calendarRange} todayDisabled={todayDisabled} retryableError={!rangeError} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToToday}
+              rangeLabel={rangeLabel} rangeFrom={calendarRange?.from ?? ''} selectedDate={dateInput(rangeReference)} calendarViewMode={calendarViewMode} onCalendarViewModeChange={setCalendarViewMode} navigationDisabled={!calendarRange} todayDisabled={todayDisabled} retryableError={!rangeError} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToToday} onDateSelect={goToCalendarDate}
               trackingPhase={member.membershipId === currentMembershipId && syncTracking?.organizationId === organizationId && syncTracking.membershipId === currentMembershipId ? syncTracking.phase : null} onCheckSyncStatus={checkSyncStatus}
               onToggleAgenda={() => setExpandedMembershipId((current) => toggleExpandedMembership(current, member.membershipId))}
               onConnect={connect} onSync={sync} onAskDisconnect={(connection) => { setActionFeedback(null); setDisconnectError(null); setDisconnectTarget(connection); }}

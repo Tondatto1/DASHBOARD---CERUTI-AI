@@ -18,6 +18,18 @@ test('calendar page receives the access token and membership identity within the
   assert.doesNotMatch(dashboard, /<CalendarView[\s\S]*?currentUserId=\{session\.userId\}/u);
 });
 
+test('calendar page starts with monthly query state and enables Today for another date in the current month', () => {
+  assert.match(page, /useState<CalendarPeriod>\('month'\)/u);
+  assert.match(page, /getCalendarRange\(period, rangeReference/u, 'the API range follows the visible period state');
+  assert.match(page, /period === 'month'[\s\S]*dateInput\(rangeReference\) === dateInput\(new Date\(\)\)/u);
+  const agenda = source('../src/components/calendar/CalendarMemberAgenda.tsx');
+  assert.match(agenda, /viewMode === 'calendar' && <div[\s\S]*<CalendarGridView events=\{filteredEvents\} period="month"/u);
+  assert.match(agenda, /periods\.map/u);
+  assert.match(agenda, /viewMode === 'list' && <div role="group" aria-label="Período da agenda"/u);
+  assert.match(agenda, /Recolher painel|Mostrar painel/u);
+  assert.match(agenda, /Lista[\s\S]*Calendário/u);
+});
+
 test('page requests real team and calendar APIs and clears stale organization data', () => {
   assert.match(page, /loadCalendarTeam\(accessToken, organizationId, controller\.signal, \{ roles, membershipId: currentMembershipId, name: currentUserName \}\)/u);
   assert.match(api, /getTeamMembers\(accessToken, organizationId, \{ limit: 100, cursor, signal \}\)/u);

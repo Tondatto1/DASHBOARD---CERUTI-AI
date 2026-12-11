@@ -44,6 +44,16 @@ test('event parser accepts documented DTO fields and does not add protected meta
   assert.equal('originalEventUrl' in parsed, false);
 });
 
+test('optional source metadata is accepted while older event responses remain compatible', () => {
+  const oldContract = parseCalendarEvent(event);
+  assert.equal('sourceId' in oldContract, false);
+  const withSource = parseCalendarEvent({ ...event, sourceId: 'primary', sourceName: 'Agenda de vendas', sourceColor: '#008f39' });
+  assert.equal(withSource.sourceId, 'primary');
+  assert.equal(withSource.sourceName, 'Agenda de vendas');
+  assert.equal(withSource.sourceColor, '#008f39');
+  assert.equal(parseCalendarEvent({ ...event, sourceId: null, sourceName: null, sourceColor: null }).sourceId, null);
+});
+
 test('connection parser preserves documented sync and account fields only', () => {
   const parsed = parseCalendarConnection({
     membershipId: 'member-1', memberName: 'Ana', provider: 'microsoft', status: 'REAUTH_REQUIRED',

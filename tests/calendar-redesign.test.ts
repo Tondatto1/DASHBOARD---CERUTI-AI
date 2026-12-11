@@ -138,7 +138,10 @@ test('agenda events are grouped under dates and distinguish all-day, recurring, 
 test('agenda panel animates open and respects reduced motion', () => {
   const css = source('../src/index.css');
   assert.match(css, /\.calendar-agenda-panel:not\(\[hidden\]\)[\s\S]*animation: calendar-agenda-enter 180ms/u);
+  assert.match(css, /\.calendar-agenda-panel\[data-closing="true"\][\s\S]*grid-template-rows: 0fr;[\s\S]*animation: none;/u, 'closing collapses the panel while it fades');
+  assert.match(css, /transition: grid-template-rows 180ms ease-in, opacity 180ms ease-in, transform 180ms ease-in/u);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.calendar-agenda-panel:not\(\[hidden\]\)[\s\S]*animation: none/u);
+  assert.match(css, /prefers-reduced-motion: reduce\)[\s\S]*transition: none/u);
 });
 
 test('agenda exposes loading, empty, retryable-error, and invalid-range states accessibly', () => {

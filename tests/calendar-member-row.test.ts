@@ -24,11 +24,11 @@ function renderRow(expanded: boolean, selectedConnection: CalendarConnectionDTO 
   return renderToStaticMarkup(createElement(CalendarMemberRow, {
     member, index: 0, connection: selectedConnection, currentMembershipId, expanded, events: [], eventLoading: false,
     ...({ connections } as object),
-    eventError: null, period: 'week', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
+    eventError: null, period: 'week', rangeFrom: '2026-10-19', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
     trackingPhase: null, rangeLabel: '19–25 de outubro de 2026', navigationDisabled: false,
-    todayDisabled: false, retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
+    todayDisabled: false, selectedDate: '2026-10-21', calendarViewMode: 'calendar', onCalendarViewModeChange() {}, retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
     onCheckSyncStatus() {}, onAskDisconnect(_connection: CalendarConnectionDTO) {}, onPrevious() {},
-    onNext() {}, onToday() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
+    onNext() {}, onToday() {}, onDateSelect() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
   }));
 }
 
@@ -90,6 +90,14 @@ test('expanded agenda exposes each connected account as separate integration det
   assert.match(html, /Contas conectadas/u);
   assert.match(html, /agenda@google\.test/u);
   assert.match(html, /agenda@outlook\.test/u);
+});
+
+test('collapsing a member agenda keeps it mounted for the closing animation and removes it afterward', () => {
+  assert.match(source, /const \[agendaPanelMounted, setAgendaPanelMounted\] = useState\(expanded\)/u);
+  assert.match(source, /if \(!agendaPanelWasMounted\.current\) return;\s*setAgendaPanelClosing\(true\);/u);
+  assert.match(source, /window\.setTimeout\(\(\) => \{\s*agendaPanelWasMounted\.current = false;\s*setAgendaPanelMounted\(false\);/u);
+  assert.match(source, /data-closing=\{agendaPanelClosing \|\| undefined\}/u);
+  assert.match(source, /aria-hidden=\{!expanded\} inert=\{!expanded\}/u, 'the fading panel is unavailable to assistive technology and keyboard focus');
 });
 
 test('connection failure is described separately from the connected provider', () => {

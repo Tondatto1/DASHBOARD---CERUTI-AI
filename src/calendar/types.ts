@@ -41,6 +41,9 @@ export interface CalendarEventDTO {
   end: CalendarEventDateDTO;
   recurrence: { isOccurrence: boolean; seriesId: string; originalStart: string } | null;
   updatedAt: string | null;
+  sourceId?: string | null;
+  sourceName?: string | null;
+  sourceColor?: string | null;
 }
 
 export interface CalendarCursorPage<T> {
