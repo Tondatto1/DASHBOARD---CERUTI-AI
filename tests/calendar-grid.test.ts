@@ -78,7 +78,7 @@ test('calendar displays retain API-filtered Google and Microsoft events and priv
   const html = renderToStaticMarkup(React.createElement(CalendarGridView, { events, period: 'week', from: '2026-12-07' }));
   assert.match(html, /Ocupado/u);
   assert.match(html, /Microsoft appointment/u);
-  assert.match(html, /Outlook/u);
+  assert.doesNotMatch(html, /Outlook/u, 'cards avoid repeating the event provider');
   assert.match(html, /background-color:#f1f5f9/u, 'appointments use neutral colors without claiming a source calendar');
   assert.match(html, /overflow-auto/u);
   assert.match(html, /touch-pan-y/u);
@@ -90,16 +90,20 @@ test('calendar displays retain API-filtered Google and Microsoft events and priv
   assert.match(details, /sourceLabel\?: string \| null/u, 'the details component can accept source labels when the contract adds them');
 });
 
-test('source colors are restricted to safe hex values and source filtering is visual only', () => {
+test('source colors are restricted to safe hex values and source styling remains visual only', async () => {
   assert.equal(safeCalendarSourceColor('#abc'), '#abc');
   assert.equal(safeCalendarSourceColor('#00a83e'), '#00a83e');
   assert.equal(safeCalendarSourceColor('red; background:url(https://evil.test)'), null);
   assert.equal(safeCalendarSourceColor('https://example.test'), null);
   const events = [event('source-event', timed('2026-12-07T10:00:00Z'), timed('2026-12-07T10:30:00Z'), { sourceId: 'source-1', sourceName: 'Agenda principal', sourceColor: '#00a83e' })];
   const html = renderToStaticMarkup(React.createElement(CalendarGridView, { events, period: 'week', from: '2026-12-07' }));
-  assert.match(html, /Filtrar por calendário de origem/u);
-  assert.match(html, /Agenda principal/u);
   assert.match(html, /color-mix\(in srgb, #00a83e 12%, white\)/u);
+  const agenda = await readFile(new URL('../src/components/calendar/CalendarMemberAgenda.tsx', import.meta.url), 'utf8');
+  assert.match(agenda, /aria-label="Minicalendário"/u);
+  assert.match(agenda, /onSelectDate=\{onDateSelect\}/u);
+  assert.match(agenda, /type="checkbox" checked=\{/u);
+  assert.match(agenda, /selectedSourceIds/u);
+  assert.match(agenda, /filteredEvents = selectedSourceIds\.length > 0/u, 'source filters change only the displayed event set');
 });
 
 test('monthly view offers the day detail action and summarizes excess events', () => {
@@ -108,15 +112,16 @@ test('monthly view offers the day detail action and summarizes excess events', (
   assert.match(html, /Visualização mensal/u);
   assert.match(html, /Ver compromissos de terça-feira, 8 de dezembro de 2026/u);
   assert.match(html, /\+1 compromisso/u);
-  assert.match(html, /min-w-\[640px\]/u);
+  assert.match(html, /md:hidden/u, 'mobile month cells fit the screen without a wide calendar canvas');
+  assert.match(html, /hidden min-w-0 md:block/u, 'desktop month grid keeps seven spacious columns');
 });
 
 test('agenda toggle is persistent and remains adjacent to period controls with list/error/empty states intact', async () => {
   const html = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, {
-    events: [], isLoading: false, error: null, retryableError: true, period: 'week', rangeFrom: '2026-12-07',
+    events: [], isLoading: false, error: null, retryableError: true, period: 'week', rangeFrom: '2026-12-07', selectedDate: '2026-12-09',
     customFrom: '', customTo: '', hasConnection: true, own: true, rangeLabel: '7–13 de dezembro de 2026',
     navigationDisabled: false, todayDisabled: false, onPeriodChange: () => undefined, onCustomFromChange: () => undefined,
-    onCustomToChange: () => undefined, onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onRetry: () => undefined,
+    onCustomToChange: () => undefined, onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onDateSelect: () => undefined, onRetry: () => undefined,
   }));
   assert.match(html, /aria-label="Visualização da agenda"/u);
   assert.match(html, /aria-pressed="true"[^>]*>Lista/u);
@@ -131,10 +136,10 @@ test('agenda toggle is persistent and remains adjacent to period controls with l
 
 test('agenda preserves loading and error presentation while the display mode is available', () => {
   const props = {
-    events: [], retryableError: true, period: 'week' as const, rangeFrom: '2026-12-07', customFrom: '', customTo: '',
+    events: [], retryableError: true, period: 'week' as const, rangeFrom: '2026-12-07', selectedDate: '2026-12-09', customFrom: '', customTo: '',
     hasConnection: true, own: true, rangeLabel: '7–13 de dezembro de 2026', navigationDisabled: false, todayDisabled: false,
     onPeriodChange: () => undefined, onCustomFromChange: () => undefined, onCustomToChange: () => undefined,
-    onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onRetry: () => undefined,
+    onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onDateSelect: () => undefined, onRetry: () => undefined,
   };
   const loading = renderToStaticMarkup(React.createElement(CalendarMemberAgenda, { ...props, isLoading: true, error: null }));
   assert.match(loading, /aria-label="Carregando compromissos"/u);
@@ -142,4 +147,17 @@ test('agenda preserves loading and error presentation while the display mode is 
   assert.match(failed, /role="alert"/u);
   assert.match(failed, /Tentar novamente/u);
   assert.match(failed, /aria-label="Visualização da agenda"/u);
+});
+
+test('week and month provide a compact mobile layout, accessible event details, and private busy cards', async () => {
+  const week = renderToStaticMarkup(React.createElement(CalendarGridView, { events: [event('Busy', timed('2026-12-07T10:00:00Z'), timed('2026-12-07T10:30:00Z'), { title: 'Ocupado', sourceId: 'private-source', sourceName: 'Agenda reservada' })], period: 'week', from: '2026-12-07' }));
+  assert.match(week, /md:hidden/u);
+  assert.match(week, /Agenda semanal/u);
+  assert.match(week, /Ocupado/u);
+  assert.doesNotMatch(week, /title="Ocupado/u, 'cards no longer rely on native browser tooltips');
+  const source = await readFile(new URL('../src/components/calendar/CalendarGridView.tsx', import.meta.url), 'utf8');
+  assert.match(source, /function isPrivateEvent/u);
+  assert.match(source, /!privateEvent &&/u, 'busy details do not reveal provider, recurrence, or source metadata');
+  assert.match(source, /role="tooltip"/u);
+  assert.match(source, /max-h-\[calc\(100dvh-17rem\)\]/u);
 });

@@ -15,7 +15,7 @@ export function CalendarPeriodNavigation({
       <button type="button" aria-label="Período anterior" disabled={disabled} onClick={onPrevious} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-40">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
       </button>
-      <span className="min-w-0 flex-1 px-1 text-center text-[13px] font-medium leading-4 text-slate-700">{label}</span>
+      <span aria-live="polite" className="min-w-0 flex-1 px-1 text-center text-sm font-semibold leading-5 text-slate-900 sm:text-base">{label}</span>
       <button type="button" aria-label="Próximo período" disabled={disabled} onClick={onNext} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-40">
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>

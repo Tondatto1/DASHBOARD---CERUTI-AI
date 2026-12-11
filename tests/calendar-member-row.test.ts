@@ -26,9 +26,9 @@ function renderRow(expanded: boolean, selectedConnection: CalendarConnectionDTO 
     ...({ connections } as object),
     eventError: null, period: 'week', customFrom: '', customTo: '', busy: false, syncBlocked: false, syncCountdown: null, syncStatusMessage: null,
     trackingPhase: null, rangeLabel: '19–25 de outubro de 2026', navigationDisabled: false,
-    todayDisabled: false, retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
+    todayDisabled: false, selectedDate: '2026-10-21', retryableError: true, onToggleAgenda() {}, onConnect() {}, onSync() {},
     onCheckSyncStatus() {}, onAskDisconnect(_connection: CalendarConnectionDTO) {}, onPrevious() {},
-    onNext() {}, onToday() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
+    onNext() {}, onToday() {}, onDateSelect() {}, onPeriodChange() {}, onCustomFromChange() {}, onCustomToChange() {}, onRetryEvents() {},
   }));
 }
 
