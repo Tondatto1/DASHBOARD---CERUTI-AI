@@ -57,6 +57,7 @@ import { canAccessDashboardTab, dashboardTabQueryValue, initialDashboardTab, ini
 import { isOrganizationOwner } from "../dashboard/role-scope";
 import { isSeatExpansionFeatureEnabled } from "../dashboard/additional-license-purchase";
 import { parseOAuthCallback } from "../calendar/oauth-callback";
+import type { OAuthCallbackResult } from "../calendar/oauth-callback";
 import { canLoadDashboardOperationalData, dashboardAccessDisposition, restrictDashboardNavigation } from "../dashboard/recovery-access";
 import { RestrictedDashboard, RestrictedDashboardContent } from "./RestrictedDashboard";
 
@@ -98,6 +99,7 @@ interface DashboardProps {
   onLogout: () => void;
   onRefreshSession: () => Promise<DashboardSession>;
   onInitialDashboardDataReady?: () => void;
+  initialAgentCampoOAuthCallback?: OAuthCallbackResult;
 }
 
 export function Dashboard(props: DashboardProps) {
@@ -111,7 +113,7 @@ export function Dashboard(props: DashboardProps) {
   return <DashboardExperience {...props} restrictedMode={disposition !== "operational"} />;
 }
 
-function DashboardExperience({ accessToken, session, onLogout, onRefreshSession, onInitialDashboardDataReady, restrictedMode = false }: DashboardProps & { restrictedMode?: boolean }) {
+function DashboardExperience({ accessToken, session, onLogout, onRefreshSession, onInitialDashboardDataReady, initialAgentCampoOAuthCallback, restrictedMode = false }: DashboardProps & { restrictedMode?: boolean }) {
   const isOwner = isOrganizationOwner(session.organization.roles);
   const seatExpansionEnabled = isOwner && isSeatExpansionFeatureEnabled(import.meta.env as Record<string, string | undefined>);
   const dashboardRole = isOwner ? 'OWNER' : 'SELLER';
@@ -1419,6 +1421,7 @@ function DashboardExperience({ accessToken, session, onLogout, onRefreshSession,
                   currentMembershipId={session.organization.membershipId}
                   roles={session.organization.roles}
                   currentUserName={session.user?.name ?? 'Usuário'}
+                  initialOAuthCallback={initialAgentCampoOAuthCallback}
                 />
               </React.Suspense>
             </CommercialFeatureGate>

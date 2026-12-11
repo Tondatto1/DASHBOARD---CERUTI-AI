@@ -47,3 +47,14 @@ export interface CalendarCursorPage<T> {
   items: T[];
   nextCursor: string | null;
 }
+
+export interface GoogleCalendarSourceDTO {
+  calendarId: string;
+  displayName: string;
+  timeZone: string | null;
+  accessRole: string;
+  canRead: boolean;
+  canWrite: boolean;
+  selected: boolean;
+  defaultForWrites: boolean;
+}

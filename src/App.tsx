@@ -9,7 +9,9 @@ import { OrganizationSelector } from "./components/OrganizationSelector";
 import { DashboardEmailConfirmation } from "./components/DashboardEmailConfirmation";
 import { MagicLinkAccess } from "./components/MagicLinkAccess";
 import { FirstAccessActivation } from "./components/FirstAccessActivation";
+import { AgentCampoCalendarConnect } from "./components/AgentCampoCalendarConnect";
 import { BrandLoadingScreen } from "./components/BrandLoadingScreen";
+import type { OAuthCallbackResult } from "./calendar/oauth-callback";
 import { showInitialBrandLoader } from "./dashboard/loading-presentation";
 import { dashboardDataCache } from "./dashboard/cache";
 import { showDashboardToast } from "./dashboard/toasts";
@@ -69,7 +71,15 @@ async function loadDashboardSession(accessToken: string) {
   return getDashboardSession(accessToken, selectedOrganizationId);
 }
 
-export default function App({ initialMagicLinkToken = null }: { initialMagicLinkToken?: string | null } = {}) {
+export default function App({
+  initialMagicLinkToken = null,
+  initialCalendarConnectTicket = null,
+  initialAgentCampoOAuthCallback,
+}: {
+  initialMagicLinkToken?: string | null;
+  initialCalendarConnectTicket?: string | null;
+  initialAgentCampoOAuthCallback?: OAuthCallbackResult;
+} = {}) {
   const [authState, setAuthState] = useState<AuthState>({ status: "loading" });
   const authStateRef = useRef(authState);
   authStateRef.current = authState;
@@ -239,6 +249,7 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
   let page: ReactNode = null;
   const isMagicLinkRoute = typeof window !== "undefined" && window.location.pathname === "/acesso";
   const isFirstAccessRoute = typeof window !== "undefined" && window.location.pathname === "/ativar-conta";
+  const isCalendarConnectRoute = typeof window !== "undefined" && window.location.pathname === "/calendar/connect";
   const hasAccessSession = authState.status === "authenticated" || authState.status === "organization-selection";
   if (isFirstAccessRoute) {
     page = <FirstAccessActivation
@@ -254,12 +265,29 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
       hasCurrentSession={hasAccessSession}
       onSignOutCurrentSession={handleMagicLinkSignOut}
     />;
+  } else if (isCalendarConnectRoute && !initialCalendarConnectTicket) {
+    page = <AgentCampoCalendarConnect ticket={null} />;
+  } else if (isCalendarConnectRoute && authState.status === "authenticated") {
+    const chooseAnotherOrganization = () => {
+      const organizations = authState.session.availableOrganizations;
+      if (organizations.length > 1) {
+        setAuthState({ status: "organization-selection", accessToken: authState.accessToken, organizations });
+      }
+    };
+    page = <AgentCampoCalendarConnect
+      ticket={initialCalendarConnectTicket}
+      accessToken={authState.accessToken}
+      organizationId={authState.session.organization.id}
+      organizations={authState.session.availableOrganizations}
+      onChooseOrganization={chooseAnotherOrganization}
+      onSwitchAccount={() => void handleLogout(true)}
+    />;
   } else if (authState.status === "authenticated" && emailConfirmationToken && emailConfirmationToken !== confirmedEmailToken) {
     page = <DashboardEmailConfirmation accessToken={authState.accessToken} organizationId={authState.session.organization.id} token={emailConfirmationToken} onConfirmed={handleEmailConfirmed} />;
   } else if (authState.status === "authenticated") {
     page = (
       <div key={authState.session.organization.id} className="h-full min-h-0">
-        <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} onRefreshSession={refreshSelectedDashboardSession} onInitialDashboardDataReady={markInitialDashboardReady} />
+        <Dashboard accessToken={authState.accessToken} session={authState.session} onLogout={handleLogout} onRefreshSession={refreshSelectedDashboardSession} onInitialDashboardDataReady={markInitialDashboardReady} initialAgentCampoOAuthCallback={initialAgentCampoOAuthCallback} />
       </div>
     );
   } else if (authState.status === "organization-selection" && authState.accessToken) {
@@ -291,7 +319,7 @@ export default function App({ initialMagicLinkToken = null }: { initialMagicLink
   const loaderSession = authState.status === "loading"
     ? "loading"
     : authState.status === "authenticated" ? "authenticated" : "terminal";
-  const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: initialDashboardPending });
+  const showLoader = !isMagicLinkRoute && !isFirstAccessRoute && showInitialBrandLoader({ session: loaderSession, awaitingInitialData: !isCalendarConnectRoute && initialDashboardPending });
 
   return (
     <div className={authState.status === "authenticated" ? "relative h-dvh overflow-hidden" : "relative min-h-screen"}>

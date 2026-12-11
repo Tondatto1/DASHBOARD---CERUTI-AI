@@ -5,7 +5,7 @@ import { calendarRangeDayCount } from './ranges';
 import type { OAuthCallbackResult } from './oauth-callback';
 import type {
   CalendarConnectionDTO, CalendarEventDTO, CalendarEventDateDTO, CalendarProvider, CalendarSyncReason, CalendarSyncStatus, CalendarSyncStatusDTO, CalendarSyncTrackingPhase,
-  CalendarCursorPage,
+  CalendarCursorPage, GoogleCalendarSourceDTO,
 } from './types';
 
 export type {
@@ -14,6 +14,7 @@ export type {
 export { parseOAuthCallback } from './oauth-callback';
 export type { OAuthCallbackResult } from './oauth-callback';
 export type CursorPage<T> = CalendarCursorPage<T>;
+export type { GoogleCalendarSourceDTO } from './types';
 
 export type OAuthCallbackFeedback = OAuthCallbackResult['feedback'];
 
@@ -132,6 +133,54 @@ export async function getCalendarConnections(accessToken: string, organizationId
 export async function getCalendarConnectionMe(accessToken: string, organizationId: string, signal?: AbortSignal): Promise<CalendarConnectionDTO | null> {
   const raw = object(await request<unknown>('/dashboard/calendar/connections/me', { headers: tenantHeaders(organizationId), signal }, accessToken));
   return raw.connection === null ? null : parseCalendarConnection(raw.connection);
+}
+
+export async function getGoogleCalendarSources(accessToken: string, organizationId: string, signal?: AbortSignal): Promise<GoogleCalendarSourceDTO[]> {
+  const sources: GoogleCalendarSourceDTO[] = [];
+  const pageTokens = new Set<string>();
+  let pageToken: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams();
+    if (pageToken) params.set('pageToken', pageToken);
+    const queryString = params.toString();
+    const query = queryString ? `?${queryString}` : '';
+    const raw = object(await request<unknown>(`/dashboard/calendar/connections/me/calendars${query}`, {
+      headers: tenantHeaders(organizationId), signal,
+    }, accessToken));
+    if (!Array.isArray(raw.items)) return invalidResponse();
+    for (const value of raw.items) {
+      const source = object(value);
+      if (typeof source.calendarId !== 'string' || !source.calendarId || typeof source.displayName !== 'string'
+        || !(source.timeZone === null || typeof source.timeZone === 'string')
+        || typeof source.accessRole !== 'string' || !source.accessRole
+        || typeof source.canRead !== 'boolean' || typeof source.canWrite !== 'boolean'
+        || typeof source.selected !== 'boolean' || typeof source.defaultForWrites !== 'boolean') return invalidResponse();
+      sources.push(source as unknown as GoogleCalendarSourceDTO);
+    }
+    const nextPageToken = raw.nextPageToken;
+    if (nextPageToken === null) return sources;
+    if (typeof nextPageToken !== 'string' || !nextPageToken || pageTokens.has(nextPageToken)) {
+      throw new ApiError('A paginação do calendário Google retornou um cursor inválido.', 502, 'INVALID_CURSOR_SEQUENCE');
+    }
+    if (page === 19) throw new ApiError('O limite de páginas do calendário Google foi excedido.', 502, 'CALENDAR_PAGE_LIMIT');
+    pageTokens.add(nextPageToken);
+    pageToken = nextPageToken;
+  }
+  return sources;
+}
+
+export async function saveGoogleCalendarSources(accessToken: string, organizationId: string, input: {
+  selectedCalendarIds: string[];
+  defaultWriteCalendarId?: string;
+}, signal?: AbortSignal): Promise<void> {
+  const body = {
+    selectedCalendarIds: input.selectedCalendarIds,
+    ...(input.defaultWriteCalendarId ? { defaultWriteCalendarId: input.defaultWriteCalendarId } : {}),
+  };
+  await request<unknown>('/dashboard/calendar/connections/me/calendars', {
+    method: 'PUT', headers: { ...tenantHeaders(organizationId) as Record<string, string>, 'content-type': 'application/json' },
+    body: JSON.stringify(body), signal,
+  }, accessToken);
 }
 
 export async function getCalendarSyncStatus(accessToken: string, organizationId: string, signal?: AbortSignal, jobId?: string | null): Promise<CalendarSyncStatusDTO> {

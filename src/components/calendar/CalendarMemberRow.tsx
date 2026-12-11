@@ -11,7 +11,7 @@ import { CalendarMemberAgenda } from './CalendarMemberAgenda';
 const colors = ['bg-sky-100 text-sky-800', 'bg-violet-100 text-violet-800', 'bg-amber-100 text-amber-800', 'bg-rose-100 text-rose-800', 'bg-teal-100 text-teal-800'];
 export function CalendarMemberRow({
   member, peerNames = [], index, connection, connections, currentMembershipId, expanded, events, eventLoading, eventError, period, customFrom, customTo,
-  busy, syncBlocked, trackingPhase, onToggleAgenda, onConnect, onSync, onCheckSyncStatus, onAskDisconnect,
+  busy, syncBlocked, trackingPhase, onToggleAgenda, onConnect, onSync, onCheckSyncStatus, onAskDisconnect, onManageCalendars, selectedCalendarCount,
   rangeLabel, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
   retryableError,
 }: {
@@ -43,6 +43,8 @@ export function CalendarMemberRow({
   onSync: () => void;
   onCheckSyncStatus: () => void;
   onAskDisconnect: (connection: CalendarConnectionDTO) => void;
+  onManageCalendars?: () => void;
+  selectedCalendarCount?: number | null;
   onPrevious: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -84,7 +86,7 @@ export function CalendarMemberRow({
           <CalendarConnectionSummary connections={memberConnections} own={own} updatingProvider={busyPolling ? connection?.provider ?? null : null} />
         </button>
         {own && <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 pl-12 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:justify-end xl:pl-0">
-          <CalendarConnectionActions membershipId={member.membershipId} currentMembershipId={currentMembershipId} connection={connection} busy={busy} syncBlocked={syncBlocked} trackingPhase={trackingPhase} onConnect={onConnect} onSync={onSync} onCheckSyncStatus={onCheckSyncStatus} onAskDisconnect={onAskDisconnect} />
+          <CalendarConnectionActions membershipId={member.membershipId} currentMembershipId={currentMembershipId} connection={connection} busy={busy} syncBlocked={syncBlocked} trackingPhase={trackingPhase} onConnect={onConnect} onSync={onSync} onCheckSyncStatus={onCheckSyncStatus} onAskDisconnect={onAskDisconnect} onManageCalendars={onManageCalendars} selectedCalendarCount={selectedCalendarCount} />
         </div>}
         <button type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} agenda de ${fullName}`} aria-expanded={expanded} aria-controls={agendaPanelId} onClick={onToggleAgenda} className="col-start-2 row-start-1 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 xl:col-start-3">
           {expanded ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
