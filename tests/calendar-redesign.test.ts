@@ -101,7 +101,8 @@ test('calendar fills the Dashboard content without spreading member metadata acr
   const row = source('../src/components/calendar/CalendarMemberRow.tsx');
   assert.match(page, /aria-label=\{isOwner \? 'Calendário da organização' : 'Minha agenda'\} className="min-w-0 w-full/u);
   assert.doesNotMatch(page, /max-w-7xl|w-screen|100vw/u);
-  assert.match(shell, /flex-1 overflow-y-auto overscroll-contain p-3\.5 sm:p-6 lg:p-8/u);
+  assert.match(shell, /min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-auto touch-pan-y/u);
+  assert.match(shell, /p-3\.5 sm:p-6 lg:p-8/u);
   assert.match(gate, /if \(allowed\) return <>\{children\}<\/>/u);
   assert.match(row, /group col-start-1 row-start-1 flex min-h-10 min-w-0 flex-wrap items-center gap-x-5 gap-y-3/u);
   assert.match(page, /<div className="divide-y divide-slate-100">/u);

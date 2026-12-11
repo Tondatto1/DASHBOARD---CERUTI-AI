@@ -7,6 +7,7 @@ const dashboard = source('../src/components/Dashboard.tsx');
 const overview = source('../src/components/Overview.tsx');
 const periodSelector = source('../src/components/PeriodSelector.tsx');
 const teamAccess = source('../src/components/TeamAccessPanel.tsx');
+const teamSharedLayout = source('../src/components/team/TeamSharedLayout.tsx');
 const teamLayout = source('../src/dashboard/team.ts');
 const calendar = source('../src/components/CalendarView.tsx');
 const calendarRow = source('../src/components/calendar/CalendarMemberRow.tsx');
@@ -74,7 +75,7 @@ test('team cards remain in use through tablet widths and present the owner role 
   expectMatch(teamLayout, /table: 'hidden lg:block'/u, 'wide team table should start at large screens');
   expectNoMatch(teamAccess, /member\.roles\.includes\('OWNER'\)\s*&&\s*<span[^>]*>Proprietário/u, 'the duplicated owner badge should not be rendered');
   expectNoMatch(teamAccess, /break-all/u, 'contact fields should not break every character');
-  expectMatch(teamAccess, /grid-cols-1[\s\S]*?sm:grid-cols-\[5\.5rem_minmax\(0,1fr\)\]/u, 'team contact fields should stack before tablet widths');
+  expectMatch(teamSharedLayout, /grid-cols-1[\s\S]*?sm:grid-cols-\[5\.5rem_minmax\(0,1fr\)\]/u, 'team contact fields should stack before tablet widths');
 });
 
 test('drawer closes through backdrop and module selection, then restores focus', () => {
@@ -116,7 +117,7 @@ test('responsive calendar uses the team integration page and compact expandable 
   expectNoMatch(calendar, /FullCalendar|mockCalendarAdapter|dayGridMonth|timeGridWeek/u, 'calendar should not render the old date-grid interface');
   expectMatch(calendarRow, /grid-cols-\[minmax\(0,1fr\)_auto\][\s\S]*xl:grid-cols-\[minmax\(0,1fr\)_auto_auto\]/u, 'member rows should separate content, actions and chevron responsively');
   expectMatch(calendarRow, /aria-expanded=\{expanded\}[\s\S]*aria-controls=\{agendaPanelId\}/u, 'agenda toggle should expose its expanded state and controlled panel');
-  expectMatch(calendarRow, /aria-label=\{`\$\{expanded \? 'Recolher' : 'Expandir'\} agenda de \$\{member\.name\}`\}[\s\S]*ChevronUp[\s\S]*ChevronDown/u, 'members should expose understated, accessible expand and collapse controls');
+  expectMatch(calendarRow, /aria-label=\{`\$\{expanded \? 'Recolher' : 'Expandir'\} agenda de \$\{fullName\}`\}[\s\S]*ChevronUp[\s\S]*ChevronDown/u, 'members should expose understated, accessible expand and collapse controls');
   expectNoMatch(calendarRow, /Ver agenda|Ocultar agenda|bg-\[#00a83e\]/u, 'agenda trigger should not use the previous prominent labels or solid green button');
   expectMatch(calendarAgenda, /Semana[\s\S]*15 dias[\s\S]*Personalizado/u, 'agenda should offer compact date range filters');
   expectMatch(calendarAgenda, /if \(!hasConnection\) return/u, 'disconnected memberships should use a short contextual empty state');

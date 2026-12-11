@@ -132,7 +132,9 @@ test('a suspended member remains visible while assignment revocation is pending'
 test('logout clears the in-memory dashboard cache and action header shares its cell alignment', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const teamSource = readFileSync(new URL('../src/components/TeamAccessPanel.tsx', import.meta.url), 'utf8');
+  const teamLayoutSource = readFileSync(new URL('../src/components/team/TeamSharedLayout.tsx', import.meta.url), 'utf8');
   assert.match(appSource, /const handleLogout[\s\S]*?dashboardDataCache\.clear\(\)/);
-  assert.match(teamSource, /last:text-right/);
-  assert.match(teamSource, /<td className="px-4 py-3 pr-6 text-right">\{actionsMenu\(member\)\}<\/td>/);
+  assert.match(teamSource, /TeamMembersTable/);
+  assert.match(teamLayoutSource, /last:text-right/);
+  assert.match(teamLayoutSource, /<td className="px-4 py-3 pr-6 text-right">\{renderActions\(member\)\}<\/td>/);
 });
