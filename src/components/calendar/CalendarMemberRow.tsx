@@ -12,7 +12,7 @@ const colors = ['bg-sky-100 text-sky-800', 'bg-violet-100 text-violet-800', 'bg-
 export function CalendarMemberRow({
   member, peerNames = [], index, connection, connections, currentMembershipId, expanded, events, eventLoading, eventError, period, customFrom, customTo,
   busy, syncBlocked, trackingPhase, onToggleAgenda, onConnect, onSync, onCheckSyncStatus, onAskDisconnect, onManageCalendars, selectedCalendarCount,
-  rangeLabel, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
+  rangeLabel, rangeFrom, navigationDisabled, todayDisabled, onPrevious, onNext, onToday, onPeriodChange, onCustomFromChange, onCustomToChange, onRetryEvents,
   retryableError,
 }: {
   member: TeamMember;
@@ -35,6 +35,7 @@ export function CalendarMemberRow({
   syncStatusMessage?: string | null;
   trackingPhase: CalendarSyncTrackingPhase | null;
   rangeLabel: string;
+  rangeFrom?: string;
   navigationDisabled: boolean;
   todayDisabled: boolean;
   retryableError: boolean;
@@ -101,7 +102,7 @@ export function CalendarMemberRow({
             </span>)}
           </span>
         </div>}
-        {expanded && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onRetry={onRetryEvents} />}
+        {expanded && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} rangeFrom={rangeFrom ?? customFrom} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onRetry={onRetryEvents} />}
       </div>
     </article>
   );

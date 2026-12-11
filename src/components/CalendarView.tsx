@@ -777,7 +777,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
             return <CalendarMemberRow key={member.membershipId} member={member} peerNames={members.map((item) => item.name)} index={index} connection={connection} connections={connections} currentMembershipId={currentMembershipId} expanded={expanded}
               events={rowAgenda?.events ?? []} eventLoading={rangeError ? false : Boolean(expanded && (!rowAgenda || rowAgenda.loading))} eventError={rangeError ?? rowAgenda?.error ?? null}
               period={period} customFrom={customFrom} customTo={customTo} busy={busyMembershipId === currentMembershipId} syncBlocked={syncBlockedUntil !== null && syncClock < syncBlockedUntil}
-              rangeLabel={rangeLabel} navigationDisabled={!calendarRange} todayDisabled={todayDisabled} retryableError={!rangeError} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToToday}
+              rangeLabel={rangeLabel} rangeFrom={calendarRange?.from ?? ''} navigationDisabled={!calendarRange} todayDisabled={todayDisabled} retryableError={!rangeError} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToToday}
               trackingPhase={member.membershipId === currentMembershipId && syncTracking?.organizationId === organizationId && syncTracking.membershipId === currentMembershipId ? syncTracking.phase : null} onCheckSyncStatus={checkSyncStatus}
               onToggleAgenda={() => setExpandedMembershipId((current) => toggleExpandedMembership(current, member.membershipId))}
               onConnect={connect} onSync={sync} onAskDisconnect={(connection) => { setActionFeedback(null); setDisconnectError(null); setDisconnectTarget(connection); }}
