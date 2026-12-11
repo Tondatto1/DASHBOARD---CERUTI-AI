@@ -87,12 +87,16 @@ export function parseCalendarEvent(value: unknown): CalendarEventDTO {
   };
   const updatedAt = nullableString(source.updatedAt);
   if (updatedAt !== null && !Number.isFinite(Date.parse(updatedAt))) return invalidResponse();
-  return {
+  const event: CalendarEventDTO = {
     id: string(source.id), ownerMembershipId: string(source.ownerMembershipId), ownerName: string(source.ownerName),
     provider: provider(source.provider), status: source.status, title: string(source.title),
     start: parseEventDate(source.start), end: parseEventDate(source.end), recurrence,
     updatedAt,
   };
+  if (Object.prototype.hasOwnProperty.call(source, 'sourceId')) event.sourceId = nullableString(source.sourceId);
+  if (Object.prototype.hasOwnProperty.call(source, 'sourceName')) event.sourceName = nullableString(source.sourceName);
+  if (Object.prototype.hasOwnProperty.call(source, 'sourceColor')) event.sourceColor = nullableString(source.sourceColor);
+  return event;
 }
 
 export function parseCursorPage<T>(value: unknown, parseItem: (item: unknown) => T): CursorPage<T> {

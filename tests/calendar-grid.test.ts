@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { calendarGridSegments, calendarMonthDates, calendarWeekDates } from '../src/calendar/grid.ts';
+import { calendarGridSegments, calendarMonthDates, calendarWeekDates, safeCalendarSourceColor } from '../src/calendar/grid.ts';
 import type { CalendarEventDTO, CalendarEventDateDTO } from '../src/calendar/types.ts';
 import { CalendarGridView } from '../src/components/calendar/CalendarGridView.tsx';
 import { CalendarMemberAgenda } from '../src/components/calendar/CalendarMemberAgenda.tsx';
@@ -79,7 +79,7 @@ test('calendar displays retain API-filtered Google and Microsoft events and priv
   assert.match(html, /Ocupado/u);
   assert.match(html, /Microsoft appointment/u);
   assert.match(html, /Outlook/u);
-  assert.match(html, /border-slate-300 bg-slate-100/u, 'appointments use neutral colors without claiming a source calendar');
+  assert.match(html, /background-color:#f1f5f9/u, 'appointments use neutral colors without claiming a source calendar');
   assert.match(html, /overflow-auto/u);
   assert.match(html, /touch-pan-y/u);
   assert.match(html, /min-w-\[875px\]/u);
@@ -88,6 +88,18 @@ test('calendar displays retain API-filtered Google and Microsoft events and priv
   assert.match(details, /event\.status === 'CANCELLED' \? 'Cancelado' : 'Confirmado'/u);
   assert.match(details, /event\.recurrence\?\.isOccurrence/u);
   assert.match(details, /sourceLabel\?: string \| null/u, 'the details component can accept source labels when the contract adds them');
+});
+
+test('source colors are restricted to safe hex values and source filtering is visual only', () => {
+  assert.equal(safeCalendarSourceColor('#abc'), '#abc');
+  assert.equal(safeCalendarSourceColor('#00a83e'), '#00a83e');
+  assert.equal(safeCalendarSourceColor('red; background:url(https://evil.test)'), null);
+  assert.equal(safeCalendarSourceColor('https://example.test'), null);
+  const events = [event('source-event', timed('2026-12-07T10:00:00Z'), timed('2026-12-07T10:30:00Z'), { sourceId: 'source-1', sourceName: 'Agenda principal', sourceColor: '#00a83e' })];
+  const html = renderToStaticMarkup(React.createElement(CalendarGridView, { events, period: 'week', from: '2026-12-07' }));
+  assert.match(html, /Filtrar por calendário de origem/u);
+  assert.match(html, /Agenda principal/u);
+  assert.match(html, /color-mix\(in srgb, #00a83e 12%, white\)/u);
 });
 
 test('monthly view offers the day detail action and summarizes excess events', () => {

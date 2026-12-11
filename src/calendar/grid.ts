@@ -117,3 +117,7 @@ export function calendarDateKey(value: Date, timeZone: string): string {
 export function calendarDisplayTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
+
+export function safeCalendarSourceColor(value: string | null | undefined): string | null {
+  return typeof value === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(value) ? value : null;
+}
