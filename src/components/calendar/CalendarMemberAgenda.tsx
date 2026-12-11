@@ -144,8 +144,8 @@ export function CalendarMemberAgenda({
           <div className="flex min-w-0 items-center gap-2"><CalendarDays className="h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" /><span className="block truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">CERUTI · CALENDÁRIO</span></div>
           <div className="flex items-center gap-1.5">
             <div role="group" aria-label="Visualização da agenda" className="inline-flex items-center gap-0.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-1">
-              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setView('list')} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold transition-colors ${viewMode === 'list' ? 'bg-white text-emerald-900 shadow-sm ring-1 ring-emerald-200' : 'text-slate-600 hover:bg-white/70'}`}><List className="h-4 w-4" aria-hidden="true" />Lista</button>
               <button type="button" aria-pressed={viewMode === 'calendar'} onClick={() => setView('calendar')} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold transition-colors ${viewMode === 'calendar' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70'}`}><CalendarDays className="h-4 w-4" aria-hidden="true" />Calendário</button>
+              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setView('list')} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold transition-colors ${viewMode === 'list' ? 'bg-white text-emerald-900 shadow-sm ring-1 ring-emerald-200' : 'text-slate-600 hover:bg-white/70'}`}><List className="h-4 w-4" aria-hidden="true" />Lista</button>
             </div>
             {calendarView && <button type="button" aria-expanded={sidebarOpen} aria-controls="calendar-navigation-sidebar" onClick={() => setSidebarOpen((value) => !value)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 text-xs font-semibold text-emerald-900 shadow-sm hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><span className="hidden sm:inline">{sidebarOpen ? 'Recolher painel' : 'Mostrar painel'}</span>{sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}</button>}
           </div>
@@ -178,8 +178,8 @@ export function CalendarMemberAgenda({
             </fieldset>}
           </div>
           </aside>
-          <section aria-label="Legenda de cores do calendário" className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Legenda de cores</h3>
+          <section aria-label="Legenda" className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Legenda</h3>
             {sources.length === 0 ? <p className="text-xs leading-5 text-slate-500">As cores das agendas aparecerão aqui quando houver compromissos com origem identificada.</p> : <ul className="space-y-1.5">
               {sources.map((source) => <li key={source.id} className="flex min-h-7 items-center gap-2 text-xs text-slate-700"><span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-sm border border-slate-200 border-l-[3px] bg-slate-100" style={{ borderLeftColor: source.color || '#94a3b8', backgroundColor: source.color ? `color-mix(in srgb, ${source.color} 12%, white)` : '#f1f5f9' }} /><span className="min-w-0 truncate">{source.name}{source.color ? '' : ' · cor padrão'}</span></li>)}
             </ul>}

@@ -92,6 +92,14 @@ test('expanded agenda exposes each connected account as separate integration det
   assert.match(html, /agenda@outlook\.test/u);
 });
 
+test('collapsing a member agenda keeps it mounted for the closing animation and removes it afterward', () => {
+  assert.match(source, /const \[agendaPanelMounted, setAgendaPanelMounted\] = useState\(expanded\)/u);
+  assert.match(source, /if \(!agendaPanelWasMounted\.current\) return;\s*setAgendaPanelClosing\(true\);/u);
+  assert.match(source, /window\.setTimeout\(\(\) => \{\s*agendaPanelWasMounted\.current = false;\s*setAgendaPanelMounted\(false\);/u);
+  assert.match(source, /data-closing=\{agendaPanelClosing \|\| undefined\}/u);
+  assert.match(source, /aria-hidden=\{!expanded\} inert=\{!expanded\}/u, 'the fading panel is unavailable to assistive technology and keyboard focus');
+});
+
 test('connection failure is described separately from the connected provider', () => {
   const html = renderRow(false, { ...connection, syncStatus: 'FAILED' });
 

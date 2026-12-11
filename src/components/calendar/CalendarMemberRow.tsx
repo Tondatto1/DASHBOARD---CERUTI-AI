@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { TeamMember } from '../../dashboard/team';
 import type { CalendarConnectionDTO, CalendarEventDTO, CalendarSyncTrackingPhase } from '../../calendar/api';
@@ -62,6 +63,26 @@ export function CalendarMemberRow({
   const fullName = formatFullName(member.name);
   const shortName = formatShortName(member.name, peerNames);
   const agendaPanelId = `calendar-agenda-${encodeURIComponent(member.membershipId)}`;
+  const [agendaPanelMounted, setAgendaPanelMounted] = useState(expanded);
+  const [agendaPanelClosing, setAgendaPanelClosing] = useState(false);
+  const agendaPanelWasMounted = useRef(expanded);
+  useEffect(() => {
+    if (expanded) {
+      agendaPanelWasMounted.current = true;
+      setAgendaPanelMounted(true);
+      setAgendaPanelClosing(false);
+      return;
+    }
+    if (!agendaPanelWasMounted.current) return;
+    setAgendaPanelClosing(true);
+    const closeDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
+    const timeout = window.setTimeout(() => {
+      agendaPanelWasMounted.current = false;
+      setAgendaPanelMounted(false);
+      setAgendaPanelClosing(false);
+    }, closeDelay);
+    return () => window.clearTimeout(timeout);
+  }, [expanded]);
   const busyPolling = own && (trackingPhase === 'REQUESTING' || trackingPhase === 'REQUESTED' || trackingPhase === 'QUEUED' || trackingPhase === 'SYNCING' || trackingPhase === 'REFRESHING'
     || (trackingPhase === null && (connection?.syncStatus === 'QUEUED' || connection?.syncStatus === 'SYNCING')));
   const phone = formatPhoneE164(member.phone?.activePhoneE164 ?? member.phone?.display ?? null);
@@ -97,8 +118,9 @@ export function CalendarMemberRow({
           {expanded ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
         </button>
       </div>
-      <div id={agendaPanelId} hidden={!expanded} className="calendar-agenda-panel border-t border-slate-100 bg-slate-50/70 px-3 sm:px-4">
-        {expanded && memberConnections.some((item) => item.accountEmail) && <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 border-b border-slate-200/70 py-2.5 text-xs text-slate-500">
+      <div id={agendaPanelId} hidden={!agendaPanelMounted} aria-hidden={!expanded} inert={!expanded} data-closing={agendaPanelClosing || undefined} className="calendar-agenda-panel border-t border-slate-100 bg-slate-50/70">
+        <div className="min-h-0 overflow-hidden px-3 sm:px-4">
+        {agendaPanelMounted && memberConnections.some((item) => item.accountEmail) && <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 border-b border-slate-200/70 py-2.5 text-xs text-slate-500">
           <span>Contas conectadas</span>
           <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-medium text-slate-700">
             {memberConnections.filter((item) => item.accountEmail).map((item) => <span key={`${item.provider}:${item.connectedAt}`} className="min-w-0 break-all">
@@ -106,7 +128,8 @@ export function CalendarMemberRow({
             </span>)}
           </span>
         </div>}
-        {expanded && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} rangeFrom={rangeFrom ?? customFrom} selectedDate={selectedDate} viewMode={calendarViewMode} onViewModeChange={onCalendarViewModeChange} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onDateSelect={onDateSelect} onRetry={onRetryEvents} />}
+        {agendaPanelMounted && <CalendarMemberAgenda events={events} isLoading={eventLoading} error={eventError} retryableError={retryableError} period={period} rangeFrom={rangeFrom ?? customFrom} selectedDate={selectedDate} viewMode={calendarViewMode} onViewModeChange={onCalendarViewModeChange} customFrom={customFrom} customTo={customTo} hasConnection={memberConnections.length > 0} own={own} rangeLabel={rangeLabel} navigationDisabled={navigationDisabled} todayDisabled={todayDisabled} onPeriodChange={onPeriodChange} onCustomFromChange={onCustomFromChange} onCustomToChange={onCustomToChange} onPrevious={onPrevious} onNext={onNext} onToday={onToday} onDateSelect={onDateSelect} onRetry={onRetryEvents} />}
+        </div>
       </div>
     </article>
   );

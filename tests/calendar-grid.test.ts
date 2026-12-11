@@ -138,6 +138,7 @@ test('calendar is the page-entry default and keeps the monthly grid available wi
     onCustomToChange: () => undefined, onPrevious: () => undefined, onNext: () => undefined, onToday: () => undefined, onDateSelect: () => undefined, onRetry: () => undefined,
   }));
   assert.match(html, /aria-label="Visualização da agenda"/u);
+  assert.ok(html.indexOf('Calendário</button>') < html.indexOf('Lista</button>'), 'Calendar is the first view option');
   assert.match(html, /aria-pressed="true"[^>]*>.*Calendário/u);
   assert.match(html, /aria-label="Visualização mensal"/u);
   assert.doesNotMatch(html, /Nenhum compromisso neste período|Personalizado|15 dias|>Semana</u);
@@ -154,6 +155,7 @@ test('calendar is the page-entry default and keeps the monthly grid available wi
   assert.match(source, /setDaySelectionRequest\(\{ date: pendingDaySelection\.date, id: pendingDaySelection\.id \}\)/u);
   assert.match(source, /role="alert"/u);
   assert.match(source, /role="status" aria-label="Carregando calendário"/u);
+  assert.match(source, /Calendário[\s\S]*Lista/u, 'Calendar appears before List in the view selector');
 });
 
 test('calendar sidebar shows a source-color legend below the navigation panel', () => {
@@ -171,9 +173,9 @@ test('calendar sidebar shows a source-color legend below the navigation panel', 
       onDateSelect: () => undefined, onRetry: () => undefined,
     }));
     const panelPosition = html.indexOf('id="calendar-navigation-sidebar"');
-    const legendPosition = html.indexOf('aria-label="Legenda de cores do calendário"');
+    const legendPosition = html.indexOf('aria-label="Legenda"');
     assert.ok(panelPosition >= 0 && legendPosition > panelPosition, 'the legend follows the navigation and agenda panel');
-    assert.match(html, /Legenda de cores/u);
+    assert.match(html, />Legenda</u);
     assert.match(html, /Trabalho/u);
     assert.match(html, /border-left-color:#00a83e/u);
     assert.match(html, /Pessoal · cor padrão/u, 'agendas without a color use the neutral swatch and say so');

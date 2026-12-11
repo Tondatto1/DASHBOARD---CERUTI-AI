@@ -309,8 +309,24 @@ body {
 }
 
 .calendar-agenda-panel:not([hidden]) {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 180ms ease-in, opacity 180ms ease-in, transform 180ms ease-in;
   animation: calendar-agenda-enter 180ms ease-out both;
   transform-origin: top center;
+}
+
+.calendar-agenda-panel:not([hidden]) > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.calendar-agenda-panel[data-closing="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  animation: none;
 }
 
 @keyframes calendar-agenda-enter {
@@ -319,5 +335,5 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .calendar-agenda-panel:not([hidden]) { animation: none; }
+  .calendar-agenda-panel:not([hidden]) { animation: none; transition: none; }
 }
