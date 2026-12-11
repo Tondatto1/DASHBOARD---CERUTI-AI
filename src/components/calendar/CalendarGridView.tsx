@@ -39,15 +39,15 @@ export function CalendarEventDetails({ event, sourceLabel, onClose }: { event: C
       return startDate === endDate ? startDate : `${startDate} – ${endDate}`;
     })();
   const times = event.start.kind === 'dateTime' && event.end.kind === 'dateTime'
-    ? `${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))} – ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.end.dateTime))}${timeZone ? ` (${timeZone})` : ''}`
+    ? `${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.start.dateTime))} – ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(event.end.dateTime))}`
     : 'Dia inteiro';
   const sourceColor = eventSourceColor(event);
   const provider = event.provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook';
-  return <DashboardModal titleId="calendar-event-details-title" onClose={onClose}>
+  return <DashboardModal titleId="calendar-event-details-title" onClose={onClose} variant="event-details">
     <div className="flex items-start gap-3 pr-8"><span aria-hidden="true" className="mt-1 h-10 w-1 shrink-0 rounded-full bg-slate-300" style={sourceColor ? { backgroundColor: sourceColor } : undefined} /><div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-800">Compromisso</p><h2 id="calendar-event-details-title" className="mt-1 break-words text-xl font-bold leading-6 text-slate-950">{event.title}</h2></div></div>
     <button type="button" aria-label="Fechar detalhes do compromisso" onClick={onClose} className="absolute right-4 top-4 rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><X className="h-4 w-4" /></button>
     <dl className="mt-5 grid grid-cols-1 gap-2.5 text-sm sm:grid-cols-2">
-      <div className="rounded-xl bg-slate-50 p-3"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarDays className="h-4 w-4" aria-hidden="true" />Data</dt><dd className="mt-1.5 text-slate-800">{fullDate}</dd></div>
+      <div className="rounded-xl bg-slate-50 p-3"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarDays className="h-4 w-4" aria-hidden="true" />Data</dt><dd className="mt-1.5 text-[13px] text-slate-800 sm:whitespace-nowrap">{fullDate}</dd></div>
       <div className="rounded-xl bg-slate-50 p-3"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><Clock3 className="h-4 w-4" aria-hidden="true" />Horário</dt><dd className="mt-1.5 text-slate-800">{times}</dd></div>
       {!privateEvent && <>
         <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2"><dt className="flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarRange className="h-4 w-4" aria-hidden="true" />Calendário e provedor</dt><dd className="mt-1.5 flex flex-wrap items-center gap-2 text-slate-800"><span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-400" style={sourceColor ? { backgroundColor: sourceColor } : undefined} />{sourceLabel || event.sourceName || provider}</span>{(sourceLabel || event.sourceName) && <span className="text-xs text-slate-500">· {provider}</span>}</dd></div>
@@ -146,7 +146,6 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
           </div>
         </div>
       </div>
-      <p className="mt-2 text-right text-[11px] text-slate-500">Horários em {timeZone}.</p>
       {selectedEvent && <CalendarEventDetails event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
       {renderDayDetails()}
     </>;
@@ -192,7 +191,6 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
         </div>
       </div>
     </div>
-    <p className="mt-2 text-right text-[11px] text-slate-500">Horários em {timeZone}.</p>
     {selectedEvent && <CalendarEventDetails event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
     {renderDayDetails()}
   </>;

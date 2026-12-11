@@ -8,7 +8,7 @@ type DashboardModalProps = {
   initialFocusId?: string;
   onClose(): void;
   children: ReactNode;
-  variant?: 'default' | 'wide' | 'purchase';
+  variant?: 'default' | 'wide' | 'purchase' | 'event-details';
 };
 
 export function DashboardModal({ titleId, dialogId, initialFocusId, onClose, children, variant = 'default' }: DashboardModalProps) {
@@ -69,7 +69,9 @@ export function DashboardModal({ titleId, dialogId, initialFocusId, onClose, chi
             ? 'h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none overflow-hidden rounded-2xl p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:rounded-3xl md:h-[90dvh] md:w-[92vw] md:rounded-3xl min-[1200px]:h-[84dvh] min-[1200px]:max-h-[860px] min-[1200px]:w-[78vw] min-[1200px]:max-w-[1280px]'
             : variant === 'purchase'
               ? 'h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none overflow-hidden rounded-2xl p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:rounded-3xl md:h-[90dvh] md:w-[94vw] md:max-w-[1200px] min-[1200px]:h-[84dvh] min-[1200px]:max-h-[860px]'
-              : 'max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] overflow-y-auto rounded-3xl p-6 sm:p-8'}`}
+          : variant === 'event-details'
+            ? 'max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[720px] overflow-y-auto rounded-3xl p-6 sm:p-8'
+            : 'max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] overflow-y-auto rounded-3xl p-6 sm:p-8'}`}
         >{children}</motion.div>
       </motion.div>,
     document.body,

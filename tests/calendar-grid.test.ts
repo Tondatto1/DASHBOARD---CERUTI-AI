@@ -189,4 +189,8 @@ test('week and month provide a compact mobile layout, accessible event details, 
   assert.match(source, /!privateEvent &&/u, 'busy details do not reveal provider, recurrence, or source metadata');
   assert.match(source, /role="tooltip"/u);
   assert.match(source, /max-h-\[calc\(100dvh-17rem\)\]/u);
+  assert.doesNotMatch(source, /Horários em \{timeZone\}/u, 'the visible timezone captions are removed');
+  assert.doesNotMatch(source, /\$\{timeZone \? ` \(\$\{timeZone\}\)`/u, 'event details do not append the timezone name');
+  assert.match(source, /variant="event-details"/u, 'event details use the wider dialog variant');
+  assert.match(source, /text-\[13px\].*sm:whitespace-nowrap/u, 'long dates stay on one line on wider screens and can wrap on narrow phones');
 });
