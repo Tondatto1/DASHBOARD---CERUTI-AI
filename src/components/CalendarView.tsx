@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, CircleAlert, CircleCheck, LoaderCircle, RefreshCw } from 'lucide-react';
+import { CalendarDays, CheckCircle2, CircleAlert, CircleCheck, LoaderCircle, MessageCircle, RefreshCw } from 'lucide-react';
 import { ApiError } from '../auth/api';
 import {
   assertCalendarEventsBelongToMembership, calendarApiErrorMessage, calendarRetryAfterAt, calendarSyncReason, disconnectCalendar, getCalendarConnectionMe, getCalendarConnections, getCalendarEvents, getCalendarSyncStatus,
   loadCalendarTeam, parseOAuthCallback, requestCalendarSync, startCalendarOAuth, toggleExpandedMembership,
   type CalendarConnectionDTO, type CalendarEventDTO, type CalendarProvider, type CalendarSyncStatusDTO, type CalendarSyncTrackingPhase,
 } from '../calendar/api';
+import { agentCampoWhatsAppUrl, confirmsAgentCampoCalendarConnection, verifyAgentCampoCalendarOAuthResult } from '../calendar/agent-campo-connect';
+import type { OAuthCallbackResult } from '../calendar/oauth-callback';
 import { calendarRangeContainsDate, formatCalendarRangeLabel, getCalendarRange, shiftCalendarPeriod, shiftCustomCalendarRange, type CalendarPeriod } from '../calendar/ranges';
 import { filterCalendarEventsToRange } from '../calendar/events-presentation';
 import { pollCalendarSyncStatus, type CalendarSyncPollResult } from '../calendar/sync-tracker';
@@ -14,6 +16,7 @@ import { CalendarSummaryCards } from './calendar/CalendarSummaryCards';
 import { CalendarTeamFilters, type CalendarConnectionFilter } from './calendar/CalendarTeamFilters';
 import { CalendarMemberRow } from './calendar/CalendarMemberRow';
 import { CalendarDisconnectDialog, calendarProviderLabel } from './calendar/CalendarDisconnectDialog';
+import { DashboardModal } from './DashboardModal';
 import { showDashboardToast } from '../dashboard/toasts';
 import { isOrganizationOwner, loadMembersWithSelfFallback } from '../dashboard/role-scope';
 
@@ -23,6 +26,7 @@ interface CalendarViewProps {
   currentMembershipId: string;
   roles: readonly string[];
   currentUserName: string;
+  initialOAuthCallback?: OAuthCallbackResult;
 }
 interface CalendarData {
   organizationId: string;
@@ -62,7 +66,7 @@ function dateInput(value: Date) {
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
 }
 
-export function CalendarView({ accessToken, organizationId, currentMembershipId, roles, currentUserName }: CalendarViewProps) {
+export function CalendarView({ accessToken, organizationId, currentMembershipId, roles, currentUserName, initialOAuthCallback }: CalendarViewProps) {
   const isOwner = isOrganizationOwner(roles);
   const [data, setData] = useState<CalendarData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -84,6 +88,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const [syncClock, setSyncClock] = useState(() => Date.now());
   const [disconnectTarget, setDisconnectTarget] = useState<CalendarConnectionDTO | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const [agentCampoSuccessOpen, setAgentCampoSuccessOpen] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
   const showToast = useCallback((kind: 'success' | 'error' | 'info' | 'warning', title: string, message: string) => {
     showDashboardToast({ kind, title, message });
@@ -93,7 +98,8 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const lastToastedSyncStatus = useRef<CalendarSyncStatusDTO['status'] | null>(null);
   const lastProviderLimitToastKey = useRef<string | null>(null);
   const pendingAgendaSyncToast = useRef<{ trackingKey: string; agendaKey: string } | null>(null);
-  const calendarOAuthCallback = useRef(typeof window === 'undefined' ? null : parseOAuthCallback(window.location.href));
+  const calendarOAuthCallback = useRef(initialOAuthCallback ?? (typeof window === 'undefined' ? null : parseOAuthCallback(window.location.href)));
+  const agentCampoWhatsAppHref = agentCampoWhatsAppUrl((import.meta.env as Record<string, string | undefined>).VITE_AGENT_CAMPO_WHATSAPP_NUMBER);
 
   useEffect(() => () => syncRequestController.current?.abort(), [accessToken, currentMembershipId, organizationId]);
 
@@ -123,6 +129,12 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
     setDisconnectTarget(null);
     setDisconnectError(null);
     if (calendarOAuthCallback.current) setActionFeedback({ kind: 'info', message: 'Confirmando a conexão com o provedor…' });
+    const callback = calendarOAuthCallback.current;
+    const verification = callback?.source === 'AGENT_CAMPO' && callback.feedback.status === 'success' && callback.resultToken
+      ? verifyAgentCampoCalendarOAuthResult(accessToken, organizationId, callback.resultToken, controller.signal)
+        .then((result) => ({ result, error: null as unknown }))
+        .catch((error: unknown) => ({ result: null, error }))
+      : Promise.resolve({ result: null, error: null as unknown });
     void Promise.all([
       loadMembersWithSelfFallback({ roles, own: { membershipId: currentMembershipId, name: currentUserName, roles } }, () =>
         loadCalendarTeam(accessToken, organizationId, controller.signal, { roles, membershipId: currentMembershipId, name: currentUserName }))
@@ -132,7 +144,8 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
         }),
       isOwner ? getCalendarConnections(accessToken, organizationId, controller.signal) : Promise.resolve([]),
       getCalendarConnectionMe(accessToken, organizationId, controller.signal),
-    ]).then(([members, allConnections, currentConnection]) => {
+      verification,
+    ]).then(([members, allConnections, currentConnection, oauthVerification]) => {
       if (controller.signal.aborted) return;
       const activeMembers = sortTeamMembersForCurrentUser(
         members.filter((member) => member.membershipStatus === 'ACTIVE'),
@@ -151,11 +164,19 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
       if (currentConnection) connectionByProvider.set(`${currentConnection.membershipId}:${currentConnection.provider}`, currentConnection);
       const mergedConnections = [...connectionByProvider.values()];
       setData({ organizationId, members: activeMembers, connections: mergedConnections, currentConnection });
-      const callback = calendarOAuthCallback.current;
       if (callback) {
         calendarOAuthCallback.current = null;
         const confirmed = currentConnection?.membershipId === currentMembershipId && currentConnection.provider === callback.feedback.provider && currentConnection.status === 'CONNECTED';
-        if (callback.feedback.status === 'success' && confirmed) {
+        if (callback.source === 'AGENT_CAMPO' && callback.feedback.status === 'success') {
+          const result = oauthVerification.result;
+          const confirmedThisAttempt = confirmsAgentCampoCalendarConnection(result, currentConnection, currentMembershipId, callback.feedback.provider);
+          if (confirmedThisAttempt) {
+            setAgentCampoSuccessOpen(true);
+            setActionFeedback(null);
+          } else {
+            setActionFeedback({ kind: 'error', message: 'O retorno do provedor chegou, mas a conexão desta tentativa ainda não foi confirmada. Atualize em instantes ou solicite um novo link pelo Agent Campo.' });
+          }
+        } else if (callback.feedback.status === 'success' && confirmed) {
           setActionFeedback({ kind: 'success', message: `Conta ${callback.feedback.provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'} conectada.` });
         } else if (callback.feedback.status === 'success') {
           setActionFeedback({ kind: 'error', message: 'O provedor retornou, mas a conexão ainda não foi confirmada. Atualize em instantes.' });
@@ -622,6 +643,17 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
         </div>}
       </section>
       {disconnectTarget && <CalendarDisconnectDialog connection={disconnectTarget} busy={disconnectBusy} error={disconnectError} onClose={closeDisconnectDialog} onConfirm={() => void disconnect()} />}
+      {agentCampoSuccessOpen && <DashboardModal titleId="agent-campo-calendar-success-title" dialogId="agent-campo-calendar-success-dialog" onClose={() => setAgentCampoSuccessOpen(false)}>
+        <div className="flex flex-col items-center text-center">
+          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#00a83e]"><CheckCircle2 aria-hidden="true" className="h-7 w-7" /></div>
+          <h2 id="agent-campo-calendar-success-title" className="text-xl font-bold tracking-tight text-slate-950">Calendário conectado! 🎉</h2>
+          <p className="mt-3 text-sm leading-6 text-slate-600">Sua agenda do Google foi conectada ao Ceruti com sucesso. Agora você pode consultar seus compromissos e solicitar novos agendamentos diretamente pelo WhatsApp.</p>
+          <p className="mt-3 text-sm font-medium text-slate-700">Deseja voltar ao Agent Campo?</p>
+          {agentCampoWhatsAppHref ? <a href={agentCampoWhatsAppHref} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#00a83e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"><MessageCircle aria-hidden="true" className="h-4 w-4" />Voltar ao WhatsApp</a>
+            : <p className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-5 text-slate-600">O WhatsApp do Agent Campo não está configurado neste ambiente. Você pode continuar no Dashboard.</p>}
+          <button type="button" onClick={() => setAgentCampoSuccessOpen(false)} className={`${agentCampoWhatsAppHref ? 'mt-2' : 'mt-4'} min-h-11 w-full rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600`}>Continuar no Dashboard</button>
+        </div>
+      </DashboardModal>}
     </section>
   );
 }

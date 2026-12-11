@@ -42,6 +42,10 @@
       "destination": "https://staging-api.ceruti.ia.br/dashboard/:path*"
     },
     {
+      "source": "/calendar/connect",
+      "destination": "/index.html"
+    },
+    {
       "source": "/acesso",
       "destination": "/index.html"
     },
@@ -55,6 +59,13 @@
     }
   ],
   "headers": [
+    {
+      "source": "/calendar/connect",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
     {
       "source": "/acesso",
       "headers": [
