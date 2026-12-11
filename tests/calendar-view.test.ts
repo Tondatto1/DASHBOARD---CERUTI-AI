@@ -28,7 +28,8 @@ test('page requests real team and calendar APIs and clears stale organization da
 
 test('own connection controls use membership-scoped permissions and never render for colleagues', () => {
   assert.match(connections, /calendarMemberActions\(membershipId, currentMembershipId, connection\)/u);
-  assert.match(connections, /if \(!actions\.canConnect && !actions\.canSync && !actions\.canDisconnect && !actions\.canReconnect\) return null/u);
+  assert.match(connections, /if \(!actions\.canConnect && !actions\.canSync && !actions\.canDisconnect && !actions\.canReconnect && !canManageGoogleCalendars\) return null/u);
+  assert.match(connections, /membershipId === currentMembershipId && connection\?\.provider === 'google' && connection\.status === 'CONNECTED'/u);
   assert.match(api, /\/dashboard\/calendar\/connections\/me/u);
   assert.match(api, /\/dashboard\/calendar\/sync\/me/u);
 });

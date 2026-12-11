@@ -48,11 +48,18 @@ test('propagates the documented missing Calendar List scope error', async () => 
 
 test('renders calendar management, write-only default choices, and permission recovery', async () => {
   const view = await readFile(new URL('../src/components/CalendarView.tsx', import.meta.url), 'utf8');
+  const actions = await readFile(new URL('../src/components/calendar/CalendarConnectionActions.tsx', import.meta.url), 'utf8');
   assert.match(view, /Gerenciar calendários/u);
   assert.match(view, /Somente leitura/u);
   assert.match(view, /Padrão para novos compromissos/u);
+  assert.match(view, /aria-label="Calendário principal para novos compromissos"/u);
   assert.match(view, /source\.canWrite && source\.canRead && selected\.includes\(source\.calendarId\)/u);
+  assert.doesNotMatch(view, /\{source\.accessRole\}/u);
   assert.match(view, /Autorize o acesso à lista de calendários do Google para selecionar outras agendas\./u);
   assert.match(view, /Atualizar permissões/u);
   assert.match(view, /startCalendarOAuth\(accessToken, organizationId, 'google'\)/u);
+  assert.match(view, /setSelectedGoogleCalendarCount\(sources\.filter\(\(source\) => source\.selected\)\.length\)/u);
+  assert.match(actions, /selectedCalendarCount == null \? '—' : selectedCalendarCount/u);
+  assert.ok(actions.indexOf('Gerenciar calendários') > actions.indexOf('<span>Sincronizar</span>'), 'calendar management stays directly after primary sync action');
+  assert.match(actions, /flex flex-wrap items-center gap-2/u, 'actions wrap on narrow mobile rows');
 });

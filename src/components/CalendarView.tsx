@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, CheckCircle2, CircleAlert, CircleCheck, LoaderCircle, MessageCircle, RefreshCw, Settings2 } from 'lucide-react';
+import { CalendarDays, CheckCircle2, CircleAlert, CircleCheck, LoaderCircle, MessageCircle, RefreshCw } from 'lucide-react';
 import { ApiError } from '../auth/api';
 import {
   assertCalendarEventsBelongToMembership, calendarApiErrorMessage, calendarRetryAfterAt, calendarSyncReason, disconnectCalendar, getCalendarConnectionMe, getCalendarConnections, getCalendarEvents, getCalendarSyncStatus, getGoogleCalendarSources, saveGoogleCalendarSources,
@@ -20,12 +20,13 @@ import { DashboardModal } from './DashboardModal';
 import { showDashboardToast } from '../dashboard/toasts';
 import { isOrganizationOwner, loadMembersWithSelfFallback } from '../dashboard/role-scope';
 
-function GoogleCalendarSourcesDialog({ accessToken, organizationId, onClose, onSave, onUpdatePermissions }: {
+function GoogleCalendarSourcesDialog({ accessToken, organizationId, onClose, onSave, onUpdatePermissions, onCountChange }: {
   accessToken: string;
   organizationId: string;
   onClose: () => void;
   onSave: (input: { selectedCalendarIds: string[]; defaultWriteCalendarId?: string }) => Promise<void>;
   onUpdatePermissions: () => Promise<void>;
+  onCountChange: (count: number) => void;
 }) {
   const [sources, setSources] = useState<GoogleCalendarSourceDTO[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -47,6 +48,7 @@ function GoogleCalendarSourcesDialog({ accessToken, organizationId, onClose, onS
       if (controller.signal.aborted) return;
       setSources(items);
       setSelected(items.filter((item) => item.selected).map((item) => item.calendarId));
+      onCountChange(items.filter((item) => item.selected).length);
       const currentDefault = items.find((item) => item.selected && item.canWrite && item.defaultForWrites);
       setDefaultWriteCalendarId(currentDefault?.calendarId ?? '');
     }).catch((cause: unknown) => {
@@ -58,7 +60,7 @@ function GoogleCalendarSourcesDialog({ accessToken, organizationId, onClose, onS
         : calendarApiErrorMessage(cause));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [accessToken, organizationId, reload]);
+  }, [accessToken, onCountChange, organizationId, reload]);
 
   const toggleSource = (calendarId: string, checked: boolean) => {
     setSelected((current) => checked ? current.includes(calendarId) ? current : [...current, calendarId] : current.filter((id) => id !== calendarId));
@@ -108,8 +110,8 @@ function GoogleCalendarSourcesDialog({ accessToken, organizationId, onClose, onS
           {sources.map((source) => <div key={source.calendarId} className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 hover:bg-slate-50">
             <input type="checkbox" aria-label={`Sincronizar ${source.displayName}`} checked={selected.includes(source.calendarId)} disabled={!source.canRead || saving} onChange={(event) => toggleSource(source.calendarId, event.currentTarget.checked)} className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600" />
             <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm font-semibold text-slate-900">{source.displayName || source.calendarId}</span>
-              <span className={`mt-0.5 block text-xs ${source.canWrite ? 'text-emerald-700' : 'text-slate-500'}`}>{source.canWrite ? 'Leitura e escrita' : 'Somente leitura'} · {source.accessRole}</span>
+              <span className="flex flex-wrap items-center gap-2 break-words text-sm font-semibold text-slate-900">{source.displayName || source.calendarId}{source.calendarId === defaultWriteCalendarId && <span aria-label="Calendário principal para novos compromissos" className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">Principal</span>}</span>
+              <span className={`mt-0.5 block text-xs ${source.canWrite ? 'text-emerald-700' : 'text-slate-500'}`}>{!source.canRead ? 'Sem permissão de leitura' : source.canWrite ? 'Leitura e escrita' : 'Somente leitura'}</span>
               {source.canWrite && source.canRead && selected.includes(source.calendarId) && <span className="mt-2 flex items-center gap-2 text-xs font-medium text-slate-700">
                 <label className="flex cursor-pointer items-center gap-2"><input type="radio" name="default-google-calendar" value={source.calendarId} checked={defaultWriteCalendarId === source.calendarId} onChange={() => { setDefaultWriteCalendarId(source.calendarId); setSuccess(false); }} className="h-4 w-4 border-slate-300 text-emerald-600 focus:ring-emerald-600" />Padrão para novos compromissos</label>
               </span>}
@@ -196,6 +198,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [agentCampoSuccessOpen, setAgentCampoSuccessOpen] = useState(false);
   const [googleCalendarSourcesOpen, setGoogleCalendarSourcesOpen] = useState(false);
+  const [selectedGoogleCalendarCount, setSelectedGoogleCalendarCount] = useState<number | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
   const showToast = useCallback((kind: 'success' | 'error' | 'info' | 'warning', title: string, message: string) => {
     showDashboardToast({ kind, title, message });
@@ -209,6 +212,18 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   const agentCampoWhatsAppHref = agentCampoWhatsAppUrl((import.meta.env as Record<string, string | undefined>).VITE_AGENT_CAMPO_WHATSAPP_NUMBER);
 
   useEffect(() => () => syncRequestController.current?.abort(), [accessToken, currentMembershipId, organizationId]);
+
+  useEffect(() => {
+    if (data?.organizationId !== organizationId || data.currentConnection?.provider !== 'google' || data.currentConnection.status !== 'CONNECTED') {
+      setSelectedGoogleCalendarCount(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    void getGoogleCalendarSources(accessToken, organizationId, controller.signal)
+      .then((sources) => { if (!controller.signal.aborted) setSelectedGoogleCalendarCount(sources.filter((source) => source.selected).length); })
+      .catch(() => { if (!controller.signal.aborted) setSelectedGoogleCalendarCount(null); });
+    return () => controller.abort();
+  }, [accessToken, data?.currentConnection?.connectedAt, data?.currentConnection?.provider, data?.currentConnection?.status, data?.organizationId, organizationId]);
 
   useEffect(() => {
     setSyncBlockedUntil(null);
@@ -570,6 +585,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
   };
   const saveCalendarSources = async (input: { selectedCalendarIds: string[]; defaultWriteCalendarId?: string }) => {
     await saveGoogleCalendarSources(accessToken, organizationId, input);
+    setSelectedGoogleCalendarCount(input.selectedCalendarIds.length);
     setReload((value) => value + 1);
     setAgendaReload((value) => value + 1);
   };
@@ -734,7 +750,6 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-[22px]">Calendário</h1>
         <p className="text-[13px] text-slate-600 sm:text-sm">{isOwner ? 'Acompanhe as conexões e os compromissos compartilhados da equipe.' : 'Consulte seus compromissos e gerencie sua conexão de calendário.'}</p>
-        {data?.currentConnection?.provider === 'google' && data.currentConnection.status === 'CONNECTED' && <button type="button" onClick={() => setGoogleCalendarSourcesOpen(true)} className="mt-2 inline-flex min-h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"><Settings2 className="h-4 w-4" aria-hidden="true" />Gerenciar calendários</button>}
       </header>
       {isOwner && data?.organizationId === organizationId && <CalendarSummaryCards connected={connectedCount} pending={pendingConnectionCount} total={members.length} />}
       {actionFeedback && <div role={actionFeedback.kind === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${actionFeedback.kind === 'error' ? 'border-red-200 bg-red-50 text-red-800' : actionFeedback.kind === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-blue-200 bg-blue-50 text-blue-800'}`}>
@@ -757,6 +772,7 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
             const connection = connections.find((item) => item.provider === preferredProvider) ?? connections[0] ?? null;
             const expanded = expandedMembershipId === member.membershipId;
             const rowAgenda = expanded ? visibleAgenda : null;
+            const canManageGoogleCalendars = member.membershipId === currentMembershipId && connection?.provider === 'google' && connection.status === 'CONNECTED';
             return <CalendarMemberRow key={member.membershipId} member={member} peerNames={members.map((item) => item.name)} index={index} connection={connection} connections={connections} currentMembershipId={currentMembershipId} expanded={expanded}
               events={rowAgenda?.events ?? []} eventLoading={rangeError ? false : Boolean(expanded && (!rowAgenda || rowAgenda.loading))} eventError={rangeError ?? rowAgenda?.error ?? null}
               period={period} customFrom={customFrom} customTo={customTo} busy={busyMembershipId === currentMembershipId} syncBlocked={syncBlockedUntil !== null && syncClock < syncBlockedUntil}
@@ -764,11 +780,12 @@ export function CalendarView({ accessToken, organizationId, currentMembershipId,
               trackingPhase={member.membershipId === currentMembershipId && syncTracking?.organizationId === organizationId && syncTracking.membershipId === currentMembershipId ? syncTracking.phase : null} onCheckSyncStatus={checkSyncStatus}
               onToggleAgenda={() => setExpandedMembershipId((current) => toggleExpandedMembership(current, member.membershipId))}
               onConnect={connect} onSync={sync} onAskDisconnect={(connection) => { setActionFeedback(null); setDisconnectError(null); setDisconnectTarget(connection); }}
+              onManageCalendars={canManageGoogleCalendars ? () => setGoogleCalendarSourcesOpen(true) : undefined} selectedCalendarCount={selectedGoogleCalendarCount}
               onPeriodChange={setPeriod} onCustomFromChange={setCustomFrom} onCustomToChange={setCustomTo} onRetryEvents={reloadEvents} />;
           })}
         </div>}
       </section>
-      {googleCalendarSourcesOpen && <GoogleCalendarSourcesDialog accessToken={accessToken} organizationId={organizationId} onClose={() => setGoogleCalendarSourcesOpen(false)} onSave={saveCalendarSources} onUpdatePermissions={updateGoogleCalendarPermissions} />}
+      {googleCalendarSourcesOpen && <GoogleCalendarSourcesDialog accessToken={accessToken} organizationId={organizationId} onClose={() => setGoogleCalendarSourcesOpen(false)} onSave={saveCalendarSources} onUpdatePermissions={updateGoogleCalendarPermissions} onCountChange={setSelectedGoogleCalendarCount} />}
       {disconnectTarget && <CalendarDisconnectDialog connection={disconnectTarget} busy={disconnectBusy} error={disconnectError} onClose={closeDisconnectDialog} onConfirm={() => void disconnect()} />}
       {agentCampoSuccessOpen && <DashboardModal titleId="agent-campo-calendar-success-title" dialogId="agent-campo-calendar-success-dialog" onClose={() => setAgentCampoSuccessOpen(false)}>
         <div className="flex flex-col items-center text-center">
