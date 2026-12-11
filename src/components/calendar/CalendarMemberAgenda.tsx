@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, List, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { groupCalendarEventsByDate } from '../../calendar/events-presentation';
 import { calendarDateKey, calendarMonthDates, safeCalendarSourceColor } from '../../calendar/grid';
@@ -82,10 +82,22 @@ export function CalendarMemberAgenda({
   const [daySelectionRequest, setDaySelectionRequest] = useState<{ date: string; id: number } | null>(null);
   const selectionId = useRef(0);
   const setView = (mode: CalendarViewMode) => {
+    if (mode !== 'calendar') {
+      setPendingDaySelection(null);
+      setDaySelectionRequest(null);
+    }
     onViewModeChange?.(mode);
     setLocalViewMode(mode);
     if (mode === 'calendar' && period !== 'month') onPeriodChange('month');
   };
+  const cancelPendingDaySelection = useCallback((action: () => void) => {
+    setPendingDaySelection(null);
+    setDaySelectionRequest(null);
+    action();
+  }, []);
+  const acknowledgeDaySelectionRequest = useCallback((id: number) => {
+    setDaySelectionRequest((current) => current?.id === id ? null : current);
+  }, []);
   const periods: Array<{ value: CalendarPeriod; label: string }> = [
     { value: 'week', label: 'Semana' }, { value: '15days', label: '15 dias' }, { value: 'month', label: 'Mês' }, { value: 'custom', label: 'Personalizado' },
   ];
@@ -140,7 +152,7 @@ export function CalendarMemberAgenda({
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <CalendarPeriodNavigation label={rangeLabel} onPrevious={onPrevious} onNext={onNext} onToday={onToday} disabled={navigationDisabled} todayDisabled={todayDisabled} />
+            <CalendarPeriodNavigation label={rangeLabel} onPrevious={() => cancelPendingDaySelection(onPrevious)} onNext={() => cancelPendingDaySelection(onNext)} onToday={() => cancelPendingDaySelection(onToday)} disabled={navigationDisabled} todayDisabled={todayDisabled} />
             {viewMode === 'list' && <div role="group" aria-label="Período da agenda" className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50/70 p-1">
               {periods.map((item) => <button key={item.value} type="button" aria-pressed={period === item.value} onClick={() => onPeriodChange(item.value)} className={`min-h-8 shrink-0 rounded-md px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none ${period === item.value ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white/80 hover:text-slate-800'}`}>{item.label}</button>)}
             </div>}
@@ -165,7 +177,7 @@ export function CalendarMemberAgenda({
             </fieldset>}
           </div>
         </aside>}
-        <div className="min-w-0 flex-1">{isLoading ? <div role="status" aria-label="Carregando calendário" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"><div className="h-8 animate-pulse rounded bg-slate-100"/><div className="h-64 animate-pulse rounded bg-slate-100"/></div> : <CalendarGridView events={filteredEvents} period="month" from={rangeFrom} selectedDate={selectedDate} daySelectionRequest={daySelectionRequest} onDateSelect={selectMiniCalendarDate} />}</div>
+        <div className="min-w-0 flex-1">{isLoading ? <div role="status" aria-label="Carregando calendário" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"><div className="h-8 animate-pulse rounded bg-slate-100"/><div className="h-64 animate-pulse rounded bg-slate-100"/></div> : <CalendarGridView events={filteredEvents} period="month" from={rangeFrom} selectedDate={selectedDate} daySelectionRequest={daySelectionRequest} onDaySelectionRequestHandled={acknowledgeDaySelectionRequest} onDateSelect={selectMiniCalendarDate} />}</div>
       </div>}
       {!isLoading && !error && viewMode === 'list' && events.length > 0 && <div className="space-y-3 pb-16">{groups.map((group) => <CalendarEventGroup key={group.date} date={group.date} events={group.events} />)}</div>}
     </div>

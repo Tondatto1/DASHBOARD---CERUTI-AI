@@ -58,12 +58,13 @@ export function CalendarEventDetails({ event, sourceLabel, onClose }: { event: C
   </DashboardModal>;
 }
 
-export function CalendarGridView({ events, period, from, selectedDate, daySelectionRequest, onDateSelect }: {
+export function CalendarGridView({ events, period, from, selectedDate, daySelectionRequest, onDaySelectionRequestHandled, onDateSelect }: {
   events: CalendarEventDTO[];
   period: 'week' | 'month';
   from: string;
   selectedDate?: string;
   daySelectionRequest?: { date: string; id: number } | null;
+  onDaySelectionRequestHandled?: (id: number) => void;
   onDateSelect?: (date: string) => void;
 }) {
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', []);
@@ -72,7 +73,11 @@ export function CalendarGridView({ events, period, from, selectedDate, daySelect
   const [now, setNow] = useState(() => new Date());
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDTO | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  useEffect(() => { if (daySelectionRequest) setSelectedDay(daySelectionRequest.date); }, [daySelectionRequest?.id, daySelectionRequest?.date]);
+  useEffect(() => {
+    if (!daySelectionRequest) return;
+    setSelectedDay(daySelectionRequest.date);
+    onDaySelectionRequestHandled?.(daySelectionRequest.id);
+  }, [daySelectionRequest?.id, daySelectionRequest?.date, onDaySelectionRequestHandled]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);

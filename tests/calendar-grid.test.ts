@@ -166,6 +166,15 @@ test('month distinguishes today from selection and keeps keyboard focus separate
   assert.match(source, /setSelectedDay\(null\)/u, 'closing the day details allows the same date to be selected again');
 });
 
+test('day-detail requests are consumed once and canceled when leaving the calendar or navigating', async () => {
+  const grid = await readFile(new URL('../src/components/calendar/CalendarGridView.tsx', import.meta.url), 'utf8');
+  const agenda = await readFile(new URL('../src/components/calendar/CalendarMemberAgenda.tsx', import.meta.url), 'utf8');
+  assert.match(grid, /onDaySelectionRequestHandled\?\.\(daySelectionRequest\.id\)/u, 'the grid acknowledges a request after opening its day details');
+  assert.match(agenda, /const acknowledgeDaySelectionRequest = useCallback\(\(id: number\) => \{\s*setDaySelectionRequest\(\(current\) => current\?\.id === id \? null : current\);/u, 'the parent consumes only the matching one-shot request');
+  assert.match(agenda, /if \(mode !== 'calendar'\) \{\s*setPendingDaySelection\(null\);\s*setDaySelectionRequest\(null\);/u, 'switching to List cancels pending or stale requests');
+  assert.match(agenda, /onPrevious=\{\(\) => cancelPendingDaySelection\(onPrevious\)\}[\s\S]*onNext=\{\(\) => cancelPendingDaySelection\(onNext\)\}[\s\S]*onToday=\{\(\) => cancelPendingDaySelection\(onToday\)\}/u, 'period navigation cannot reopen a previously selected day');
+});
+
 test('agenda preserves loading and error presentation while the display mode is available', () => {
   const props = {
     events: [], retryableError: true, period: 'week' as const, rangeFrom: '2026-12-07', selectedDate: '2026-12-09', customFrom: '', customTo: '',
