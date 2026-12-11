@@ -96,37 +96,46 @@ export interface AgentCampoCalendarOAuthResult {
 
 export function confirmsAgentCampoCalendarConnection(
   result: AgentCampoCalendarOAuthResult | null,
-  connection: { membershipId: string; provider: string; status: string; connectedAt: string } | null,
-  currentMembershipId: string,
   callbackProvider: string = 'google',
 ) {
   return Boolean(result
-    && connection
     && callbackProvider === 'google'
     && result.result === 'CONNECTED_NOW'
-    && result.provider === 'google'
-    && connection.membershipId === currentMembershipId
-    && connection.provider === 'google'
-    && connection.status === 'CONNECTED'
-    && connection.connectedAt === result.connectedAt);
+    && result.provider === 'google');
 }
 
 export async function verifyAgentCampoCalendarOAuthResult(accessToken: string, organizationId: string, resultToken: string, signal?: AbortSignal): Promise<AgentCampoCalendarOAuthResult> {
   if (!/^[0-9a-f]{64}$/u.test(resultToken)) throw new ApiError('Resultado de conexão indisponível.', 404, 'CALENDAR_OAUTH_RESULT_NOT_FOUND');
   const params = new URLSearchParams({ resultToken });
-  const raw = await request<unknown>(`/dashboard/calendar/oauth/result?${params}`, {
-    headers: { 'x-organization-id': organizationId }, signal,
-  }, accessToken);
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ApiError('Resposta inválida do calendário.', 502, 'INVALID_API_RESPONSE');
-  const data = raw as Partial<AgentCampoCalendarOAuthResult>;
-  const validSyncStatuses = ['IDLE', 'QUEUED', 'SYNCING', 'SUCCEEDED', 'FAILED', 'REAUTH_REQUIRED'];
-  if (data.result !== 'CONNECTED_NOW' || data.provider !== 'google' || typeof data.connectedAt !== 'string'
-    || !Number.isFinite(Date.parse(data.connectedAt))
-    || !(data.lastSuccessfulSyncAt === null || (typeof data.lastSuccessfulSyncAt === 'string' && Number.isFinite(Date.parse(data.lastSuccessfulSyncAt))))
-    || !validSyncStatuses.includes(String(data.syncStatus))) {
-    throw new ApiError('Resposta inválida do calendário.', 502, 'INVALID_API_RESPONSE');
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const raw = await request<unknown>(`/dashboard/calendar/oauth/result?${params}`, {
+        headers: { 'x-organization-id': organizationId }, signal,
+      }, accessToken);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ApiError('Resposta inválida do calendário.', 502, 'INVALID_API_RESPONSE');
+      const data = raw as Partial<AgentCampoCalendarOAuthResult>;
+      const validSyncStatuses = ['IDLE', 'QUEUED', 'SYNCING', 'SUCCEEDED', 'FAILED', 'REAUTH_REQUIRED'];
+      if (data.result !== 'CONNECTED_NOW' || data.provider !== 'google' || typeof data.connectedAt !== 'string'
+        || !Number.isFinite(Date.parse(data.connectedAt))
+        || !(data.lastSuccessfulSyncAt === null || (typeof data.lastSuccessfulSyncAt === 'string' && Number.isFinite(Date.parse(data.lastSuccessfulSyncAt))))
+        || !validSyncStatuses.includes(String(data.syncStatus))) {
+        throw new ApiError('Resposta inválida do calendário.', 502, 'INVALID_API_RESPONSE');
+      }
+      return data as AgentCampoCalendarOAuthResult;
+    } catch (error) {
+      lastError = error;
+      const transient = error instanceof TypeError || (error instanceof ApiError && [408, 429, 500, 502, 503, 504].includes(error.status));
+      if (!transient || attempt === 2 || signal?.aborted) throw error;
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 250 * (attempt + 1));
+        const abort = () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
+        signal?.addEventListener('abort', abort, { once: true });
+        if (signal?.aborted) abort();
+      });
+    }
   }
-  return data as AgentCampoCalendarOAuthResult;
+  throw lastError;
 }
 
 export function agentCampoCalendarConnectError(error: unknown) {

@@ -108,24 +108,33 @@ test('absent, expired, and session-incompatible result markers never verify a ca
     : Response.json({ ok: false, error: { code: 'CALENDAR_OAUTH_RESULT_NOT_FOUND', message: 'private detail' } }, { status: 404 })) as typeof fetch;
   const access = await login('calendar@example.test', 'offline-test-only');
   for (const scenario of ['absent', 'expired', 'other-session'] as const) {
-    await assert.rejects(
-      verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken),
-      (error: unknown) => (error as ApiError).code === 'CALENDAR_OAUTH_RESULT_NOT_FOUND',
-      scenario,
-    );
+    let observedCode: string | undefined;
+    try { await verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken); }
+    catch (error) { observedCode = (error as ApiError).code; }
+    assert.equal(observedCode, 'CALENDAR_OAUTH_RESULT_NOT_FOUND', scenario);
   }
-  assert.equal(confirmsAgentCampoCalendarConnection(null, { membershipId: 'membership-1', provider: 'google', status: 'CONNECTED', connectedAt: '2026-12-11T12:00:00.000Z' }, 'membership-1'), false);
+  assert.equal(confirmsAgentCampoCalendarConnection(null), false);
 });
 
-test('only accepts a persisted Google connection matching this OAuth attempt and membership', () => {
+test('only accepts the authenticated Google result for this OAuth attempt', () => {
   const result = { result: 'CONNECTED_NOW' as const, provider: 'google' as const, connectedAt: '2026-12-11T12:00:00.000Z', lastSuccessfulSyncAt: null, syncStatus: 'QUEUED' as const };
-  const connection = { membershipId: 'membership-1', provider: 'google', status: 'CONNECTED', connectedAt: result.connectedAt };
-  assert.equal(confirmsAgentCampoCalendarConnection(result, connection, 'membership-1'), true, 'an initial sync may still be queued');
-  assert.equal(confirmsAgentCampoCalendarConnection(result, connection, 'membership-1', 'microsoft'), false, 'a manipulated callback provider cannot confirm Google OAuth');
-  assert.equal(confirmsAgentCampoCalendarConnection(null, connection, 'membership-1'), false, 'a preexisting connection is not proof of this attempt');
-  assert.equal(confirmsAgentCampoCalendarConnection(result, { ...connection, connectedAt: '2026-12-10T12:00:00.000Z' }, 'membership-1'), false);
-  assert.equal(confirmsAgentCampoCalendarConnection(result, connection, 'another-membership'), false);
-  assert.equal(confirmsAgentCampoCalendarConnection(result, { ...connection, status: 'REAUTH_REQUIRED' }, 'membership-1'), false);
+  assert.equal(confirmsAgentCampoCalendarConnection(result), true, 'the authenticated Billing result is the confirmation; sync may remain queued');
+  assert.equal(confirmsAgentCampoCalendarConnection(result, 'microsoft'), false, 'a manipulated callback provider cannot confirm Google OAuth');
+  assert.equal(confirmsAgentCampoCalendarConnection(null), false, 'a preexisting connection is not proof of this attempt');
+});
+
+test('retries only transient OAuth result verification failures and keeps the token for verification', async () => {
+  let calls = 0;
+  globalThis.fetch = (async (input) => {
+    if (input === '/identity/login') return Response.json({ ok: true, session: { accessToken: 'calendar-session', accessExpiresAt: '' } });
+    calls += 1;
+    if (calls === 1) return Response.json({ ok: false, error: { code: 'UPSTREAM_UNAVAILABLE', message: 'temporary' } }, { status: 503 });
+    return Response.json({ ok: true, data: { result: 'CONNECTED_NOW', provider: 'google', connectedAt: '2026-12-11T12:00:00.000Z', lastSuccessfulSyncAt: null, syncStatus: 'QUEUED' } });
+  }) as typeof fetch;
+  const access = await login('calendar@example.test', 'offline-test-only');
+  const result = await verifyAgentCampoCalendarOAuthResult(access.accessToken, 'organization-1', validResultToken);
+  assert.equal(result.result, 'CONNECTED_NOW');
+  assert.equal(calls, 2);
 });
 
 test('captures Agent Campo callback metadata, removes transient parameters, and preserves other query values', () => {
@@ -170,7 +179,7 @@ test('captures Agent Campo callback metadata, removes transient parameters, and 
   );
   assert.equal(bothMarkersRemoved?.source, 'AGENT_CAMPO');
   assert.equal(bothMarkersRemoved?.resultToken, null);
-  assert.equal(confirmsAgentCampoCalendarConnection(null, null, 'membership-1'), false);
+  assert.equal(confirmsAgentCampoCalendarConnection(null), false);
 
   beginAgentCampoCalendarOAuthAttempt(storage, 1_000);
   const expiredAttemptMarker = takeAgentCampoOAuthCallback(
